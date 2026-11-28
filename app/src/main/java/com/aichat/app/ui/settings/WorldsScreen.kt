@@ -56,7 +56,7 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * 世界模板：一套可复用的 RP 块（世界观/角色卡/规则/…）+ 一句开场白。
  *
- * 与旧版 worlds.js 的对齐点：块清单来自 [World.BLOCK_IDS]（与 rpcache 的 STATIC_DEFS 同源），
+ * 与旧版 worlds.js 的对齐点：块清单来自 [Worlds.BLOCK_IDS]（与 RpState.BLOCK_DEFS / rpcache 的 STATIC_DEFS 同源），
  * 存进 `worlds.json` 后由 RP 状态面板的「从世界模板填入」消费。
  *
  * 这里不做"应用世界到对话"——那一步在聊天页的 RP 状态面板里，因为要改的是 `conv.rpState`。
@@ -194,7 +194,7 @@ private fun WorldEditorDialog(world: World, onDismiss: () -> Unit, onSave: (Worl
                                 }
                                 val b = parsed["blocks"] as? Map<*, *>
                                 var n = 0
-                                World.BLOCK_IDS.forEach { id ->
+                                Worlds.BLOCK_IDS.forEach { id ->
                                     val v = Js.trim(Js.str(b?.get(id) ?: ""))
                                     if (v.isNotEmpty()) { blocks[id] = v; n++ }
                                 }
@@ -213,7 +213,7 @@ private fun WorldEditorDialog(world: World, onDismiss: () -> Unit, onSave: (Worl
                     }
                     RpState.BLOCK_DEFS.filter { it["layer"] == "L1" }.forEach { def ->
                         val id = def["id"] as? String ?: return@forEach
-                        if (id !in World.BLOCK_IDS) return@forEach
+                        if (id !in Worlds.BLOCK_IDS) return@forEach
                         val label = def["title"] as? String ?: id
                         val tag = def["tag"] as? String
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -315,14 +315,14 @@ private fun WorldRow(world: World, onClick: () -> Unit, onLongClick: () -> Unit,
     }
 }
 
-/** 新建一个空世界：id 用时间戳 base36，块按 [World.BLOCK_IDS] 建全（缺块会被 WorldCodec 当空）。 */
+/** 新建一个空世界：id 用时间戳 base36，块按 [Worlds.BLOCK_IDS] 建全（缺块会被 WorldCodec 当空）。 */
 internal fun newWorld(now: Long = System.currentTimeMillis()): World = World(
     id = "w" + now.toString(36),
     emoji = "🌍",
     name = "",
     desc = "",
     greeting = "",
-    blocks = World.BLOCK_IDS.associateWith { JsonObject(emptyMap()) },
+    blocks = Worlds.BLOCK_IDS.associateWith { JsonObject(emptyMap()) },
     blockHash = emptyMap(),
     version = 0,
     changelog = emptyList(),
@@ -330,17 +330,17 @@ internal fun newWorld(now: Long = System.currentTimeMillis()): World = World(
     updatedAt = now,
 )
 
-internal fun World.blockTexts(): Map<String, String> = World.BLOCK_IDS.associateWith { id ->
+internal fun World.blockTexts(): Map<String, String> = Worlds.BLOCK_IDS.associateWith { id ->
     (blocks[id]?.get("content") as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
 }
 
 internal fun buildBlocks(texts: Map<String, String>): Map<String, JsonObject> =
-    World.BLOCK_IDS.associateWith { id ->
+    Worlds.BLOCK_IDS.associateWith { id ->
         JsonObject(mapOf("content" to JsonPrimitive(texts[id].orEmpty())))
     }
 
 internal fun blocksChanged(world: World, texts: Map<String, String>): Boolean =
-    World.BLOCK_IDS.any { (world.blockTexts()[it] ?: "") != (texts[it] ?: "") }
+    Worlds.BLOCK_IDS.any { (world.blockTexts()[it] ?: "") != (texts[it] ?: "") }
 
 internal fun blockSummary(w: World): String {
     val filled = w.blockTexts().filterValues { it.isNotBlank() }.keys

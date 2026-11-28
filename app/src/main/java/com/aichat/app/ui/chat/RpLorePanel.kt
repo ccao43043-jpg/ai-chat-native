@@ -34,11 +34,29 @@ import kotlinx.serialization.json.JsonObject
  * 触发/冻结/预算这一套逻辑早就在 `RpLoreCore` 里，但界面上没有入口 —— 用户只能靠单测证明它存在。
  * 旧版 RP 面板里对应的是同一张卡：改完保存，冻结片段要重建一次才按新文本走。
  */
+/** 世界书对话框薄壳：AlertDialog 外壳 + 标题 + 关闭；正文在 [RpLoreContent]（Hub 的「世界书」Tab 复用）。 */
 @Composable
 fun RpLoreDialog(
     conv: Conversation,
     onSaveState: (JsonObject) -> Unit,
     onDismiss: () -> Unit,
+    onToast: (String) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("世界书") },
+        text = {
+            RpLoreContent(conv = conv, onSaveState = onSaveState, onToast = onToast)
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
+}
+
+/** 对话框 text 槽内容（含文本编辑状态与保存逻辑），参数与原对话框一致（去掉只在关闭按钮上用到的 onDismiss）。 */
+@Composable
+internal fun RpLoreContent(
+    conv: Conversation,
+    onSaveState: (JsonObject) -> Unit,
     onToast: (String) -> Unit,
 ) {
     val st = remember(conv.rpState) { rpStateOfLore(conv) }
@@ -64,54 +82,47 @@ fun RpLoreDialog(
         )
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("世界书") },
-        text = {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    "每条形如「## 名字 | 触发词1, 触发词2 | 属性」，**标题下一行起写正文**（只有标题没有正文的条目会被丢弃）：" +
-                        "触发词写 * 或留空表示常驻（每轮都进 system），否则按关键词触发；" +
-                        "属性用分号分隔，如 priority=7; depth=2; prob=60; sticky=3; cooldown=4; group=g1。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (frozen > 0) {
-                    Text(
-                        "当前有 $frozen 条已冻结（内容按触发时的样子发出去）。改完文本要「重建冻结」才会换新内容。" +
-                            if (editedWhileFrozen) "  ← 已经改过但还没重建。" else "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.tertiary,
-                    )
-                }
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("世界书文本") },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp).testTag("rp-lore-text"),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { apply(rebuild = false) }, modifier = Modifier.testTag("rp-lore-save")) {
-                        Text("保存文本")
-                    }
-                    TextButton(
-                        onClick = { apply(rebuild = true) },
-                        enabled = frozen > 0,
-                        modifier = Modifier.testTag("rp-lore-rebuild"),
-                    ) { Text("保存并重建") }
-                }
-                if (text.isBlank()) {
-                    Text("留空 = 这份对话没有世界书，触发规则不会生效。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            "每条形如「## 名字 | 触发词1, 触发词2 | 属性」，**标题下一行起写正文**（只有标题没有正文的条目会被丢弃）：" +
+                "触发词写 * 或留空表示常驻（每轮都进 system），否则按关键词触发；" +
+                "属性用分号分隔，如 priority=7; depth=2; prob=60; sticky=3; cooldown=4; group=g1。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (frozen > 0) {
+            Text(
+                "当前有 $frozen 条已冻结（内容按触发时的样子发出去）。改完文本要「重建冻结」才会换新内容。" +
+                    if (editedWhileFrozen) "  ← 已经改过但还没重建。" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+        }
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            label = { Text("世界书文本") },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp).testTag("rp-lore-text"),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { apply(rebuild = false) }, modifier = Modifier.testTag("rp-lore-save")) {
+                Text("保存文本")
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
-    )
+            TextButton(
+                onClick = { apply(rebuild = true) },
+                enabled = frozen > 0,
+                modifier = Modifier.testTag("rp-lore-rebuild"),
+            ) { Text("保存并重建") }
+        }
+        if (text.isBlank()) {
+            Text("留空 = 这份对话没有世界书，触发规则不会生效。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 private fun rpStateOfLore(conv: Conversation): JObj =

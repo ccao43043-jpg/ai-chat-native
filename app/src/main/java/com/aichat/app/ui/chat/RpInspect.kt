@@ -46,8 +46,35 @@ import com.aichat.app.plugins.rp.RpState
  * 合并这些逻辑只有单测覆盖，用户在设备上既看不到也没法调。这里同时补上可编辑的预算参数：
  * 没有它就没法构造出「超预算」「章节超上限」的真实对话来验证那两条路径。
  */
+/**
+ * RP 检视对话框薄壳：AlertDialog 外壳 + 标题。保存/关闭按钮搬进了 [RpInspectContent]
+ * ——数字的编辑状态在正文里，合并面板的「检视」Tab 直接调 content 时也必须有保存入口。
+ */
 @Composable
 fun RpInspectDialog(
+    conv: Conversation,
+    settings: AppSettings,
+    onDismiss: () -> Unit,
+    onSaveSettings: (Map<String, String>) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {},
+        title = { Text("RP 检视") },
+        text = {
+            RpInspectContent(
+                conv = conv,
+                settings = settings,
+                onDismiss = onDismiss,
+                onSaveSettings = onSaveSettings,
+            )
+        },
+    )
+}
+
+/** 对话框 text 槽内容（含全部预算输入状态）+ 保存/关闭行，参数与原对话框一致。 */
+@Composable
+internal fun RpInspectContent(
     conv: Conversation,
     settings: AppSettings,
     onDismiss: () -> Unit,
@@ -72,33 +99,11 @@ fun RpInspectDialog(
     var keepRecent by remember { mutableStateOf(RpInspect.num(sum["keep_recent_turns"], 20).toString()) }
     var summaryModel by remember { mutableStateOf(Js.str(s["summary_model"])) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onSaveSettings(
-                        mapOf(
-                            "max_context" to maxContext,
-                            "output_reserve" to reserve,
-                            "safety_margin" to margin,
-                            "chapter_cap_tokens" to cap,
-                            "trigger_tokens" to trigger,
-                            "keep_recent_turns" to keepRecent,
-                            "summary_model" to summaryModel,
-                        ),
-                    )
-                },
-                Modifier.testTag("rp-inspect-save"),
-            ) { Text("保存") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
-        title = { Text("RP 检视") },
-        text = {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+    Column(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
                 Text(
                     "这一轮发出去之前，各层占多少 token。数字是估算（与旧版同一套口径），用来判断该不该摘要/裁剪，不是账单。",
                     style = MaterialTheme.typography.bodySmall,
@@ -226,9 +231,32 @@ fun RpInspectDialog(
                 )?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                 }
-            }
-        },
-    )
+        }
+        // 保存/关闭行放滚动区外面：内容超过 460dp 时按钮不能被顶出可视区。
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+            TextButton(
+                onClick = {
+                    onSaveSettings(
+                        mapOf(
+                            "max_context" to maxContext,
+                            "output_reserve" to reserve,
+                            "safety_margin" to margin,
+                            "chapter_cap_tokens" to cap,
+                            "trigger_tokens" to trigger,
+                            "keep_recent_turns" to keepRecent,
+                            "summary_model" to summaryModel,
+                        ),
+                    )
+                },
+                Modifier.testTag("rp-inspect-save"),
+            ) { Text("保存") }
+        }
+    }
 }
 
 @Composable

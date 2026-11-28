@@ -30,6 +30,7 @@ object RpCacheCore {
     val STATIC_DEFS: List<Triple<String, String, String>> = listOf(
         Triple("world", "WORLD", "B"),
         Triple("character", "CHARACTER", "C"),
+        Triple("protagonist", "PROTAGONIST", "D"),
         Triple("rules", "RP_RULES", "D"),
         Triple("format", "OUTPUT_FORMAT", "D"),
         Triple("fewshot", "FEW_SHOT", "D"),

@@ -37,48 +37,38 @@ internal fun MenuEntry(label: String, onClick: () -> Unit) {
     )
 }
 
+/**
+ * 溢出菜单精简版：每区最多一项——对话区「导出本对话」、RP 区「RP 面板」（合并面板
+ * [RpHubDialog] 的唯一菜单入口）、其他区「数据与备份」。设置走左侧抽屉，体检/生图与
+ * 六个 RP 独立入口已撤下（功能代码保留，见 ContextInspectorDialog / ImageGen / 各面板）。
+ *
+ * [extraMenu] 动态项原样保留：插件错误条目的文案「插件错误（N）」由 ChatScreen 拼装，
+ * 被 PluginErrorsUiTest 锁定，不能改格式。
+ */
 @Composable
 internal fun ChatOverflowMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     conv: com.aichat.app.domain.model.Conversation?,
     extraMenu: List<Pair<String, () -> Unit>>,
-    onSettings: () -> Unit,
     onExport: () -> Unit,
-    onConvPlugins: () -> Unit,
-    onContext: () -> Unit,
-    onRp: () -> Unit,
-    onMemory: () -> Unit,
-    onInspect: () -> Unit,
-    onChapter: () -> Unit,
-    onLore: () -> Unit,
-    onImage: () -> Unit,
-    onAffect: () -> Unit,
+    onRpHub: () -> Unit,
     onBackup: () -> Unit,
 ) {
     DropdownMenu(expanded, onDismiss) {
         MenuSection("对话")
         if (conv != null) MenuEntry("导出本对话", onExport)
-        if (conv != null) MenuEntry("本对话插件", onConvPlugins)
-        if (conv != null) MenuEntry("上下文体检", onContext)
-        if (conv != null) MenuEntry("据此生图", onImage)
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             color = Palette.Line,
         )
         MenuSection("RP")
-        MenuEntry("RP 状态", onRp)
-        MenuEntry("记忆", onMemory)
-        MenuEntry("RP 检视", onInspect)
-        MenuEntry("RP 章节", onChapter)
-        MenuEntry("世界书", onLore)
-        MenuEntry("好感度", onAffect)
+        MenuEntry("RP 面板", onRpHub)
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             color = Palette.Line,
         )
         MenuSection("其他")
-        MenuEntry("设置", onSettings)
         MenuEntry("数据与备份", onBackup)
         extraMenu.forEach { (label, act) -> MenuEntry(label) { onDismiss(); act() } }
     }

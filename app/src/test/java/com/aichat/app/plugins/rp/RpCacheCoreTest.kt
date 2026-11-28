@@ -190,6 +190,44 @@ class RpCacheCoreTest {
         assertTrue(RpCacheCore.buildSystem(st, base).startsWith(RpCacheCore.systemStablePrefix(st, base)))
     }
 
+    // ------------------------------------------------------------ 主角形象块（protagonist）：非空才输出，为空零输出
+
+    private fun stateWithProtagonist(protagonist: String): JObj = stateWith(
+        "world" to "蒸汽朋克港城，永夜。",
+        "character" to "薇拉，机械师。",
+        "protagonist" to protagonist,
+        "rules" to "NPC 不能说破玩家的心思。",
+    )
+
+    @Test
+    fun emptyProtagonistProducesNoSegment() {
+        // 为空必须零输出：既有 golden（f1/f2）逐字节不变靠的就是这条
+        val st = stateWithProtagonist("")
+        val text = RpCacheCore.staticText(st, base)
+        assertTrue(text.contains("[CHARACTER]\n薇拉，机械师。"))
+        assertTrue(text.contains("[RP_RULES]\nNPC 不能说破玩家的心思。"))
+        assertTrue("空主角形象不得出现标签", !text.contains("[PROTAGONIST]"))
+        assertEquals(listOf("base", "WORLD", "CHARACTER", "RP_RULES"),
+            RpCacheCore.buildSystemSegments(st, base).map { it.title })
+    }
+
+    @Test
+    fun nonEmptyProtagonistEmitsSegmentBetweenCharacterAndRules() {
+        val st = stateWithProtagonist("沈知秋，26 岁，法医。")
+        val text = RpCacheCore.staticText(st, base)
+        assertTrue(text.contains("[PROTAGONIST]\n沈知秋，26 岁，法医。"))
+        // 位置：排在角色卡之后、RP 规则之前（STATIC_DEFS 的插入位决定）
+        val titles = RpCacheCore.buildSystemSegments(st, base).map { it.title }
+        assertEquals(listOf("base", "WORLD", "CHARACTER", "PROTAGONIST", "RP_RULES"), titles)
+        val seg = RpCacheCore.buildSystemSegments(st, base).first { it.title == "PROTAGONIST" }
+        assertEquals("L1", seg.layer)
+        assertEquals("static", seg.kind)
+        assertEquals("D", seg.gl)
+        // 分段拼回与整段一致；改主角形象只毒化它之后的部分（D 档 gcache 层）
+        assertEquals(RpCacheCore.buildSystem(st, base),
+            RpCacheCore.buildSystemSegments(st, base).joinToString("\n\n") { it.text })
+    }
+
     @Test
     fun jsonRoundTripOfHistory() {
         val json = RpCacheCore.serializeHistory(listOf(hist[1]), null)

@@ -12,6 +12,7 @@ object RpState {
     val BLOCK_DEFS: List<JObj> = listOf(
         def("world", "WORLD", "世界观", "L1", "static", "high", "世界背景、地点、势力、魔法/科技规则。几乎不改。"),
         def("character", "CHARACTER", "角色卡", "L1", "static", "high", "角色身份、性格、说话方式、人物基础资料与人物关系基础。"),
+        def("protagonist", "PROTAGONIST", "主角形象", "L1", "static", "high", "用户扮演的主角：身份、外貌、性格、说话方式。"),
         def("rules", "RP_RULES", "RP 规则", "L1", "static", "high", "例如：NPC 不能读取玩家内心；NPC 只知道自己应该知道的信息；不替玩家决定行动。"),
         def("format", "OUTPUT_FORMAT", "输出格式", "L1", "static", "high", "回复格式、长度、人称、是否带动作描写等。"),
         def("fewshot", "FEW_SHOT", "示例对白", "L1", "static", "high", "几段示例对话（Few-shot），展示期望的文风与格式。"),
@@ -142,7 +143,8 @@ object RpState {
 
     // ---------- 分段文本 ----------
     private val SECTION_ALIASES = linkedMapOf(
-        "world" to Js.re("^(世界观|世界背景|背景设定|世界设定)$"), "character" to Js.re("^(角色卡|角色设定|人物设定|角色)$"), "rules" to Js.re("^(RP ?规则|规则|扮演规则)$", "i"),
+        "world" to Js.re("^(世界观|世界背景|背景设定|世界设定)$"), "character" to Js.re("^(角色卡|角色设定|人物设定|角色)$"),
+        "protagonist" to Js.re("^(主角形象|主角设定|主角)$"), "rules" to Js.re("^(RP ?规则|规则|扮演规则)$", "i"),
         "format" to Js.re("^(输出格式|回复格式|格式)$"), "fewshot" to Js.re("^(示例对白|示例对话|对白示例)$"), "prohibit" to Js.re("^(禁止事项|禁止)$"),
         "style" to Js.re("^(写作风格|文风|风格)$"), "opening" to Js.re("^(开场白|开场|开场旁白)$"))
     private val SECTION_SKIP = Js.re("^(精修说明|说明|备注)$")

@@ -31,8 +31,24 @@ import com.aichat.app.plugins.js.jobj
  * 旧版有这块（当前心情与关系、好感走势、漏标率、护栏命中），原生此前只有顶栏一枚徽章。
  * 统计口径全部走 [Affect] 里刚补的 `series` / `missingStats` / `guardStats`，与 JS 一致。
  */
+/** 好感度对话框薄壳：AlertDialog 外壳 + 标题 + 关闭；正文在 [AffectPanelContent]（Hub 的「好感度」Tab 复用）。 */
 @Composable
 fun AffectPanelDialog(conv: Conversation, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag("affect-close")) { Text("关闭") }
+        },
+        title = { Text("好感度 / 心情") },
+        text = {
+            AffectPanelContent(conv = conv)
+        },
+    )
+}
+
+/** 对话框 text 槽内容（纯展示，无状态），参数与原对话框一致（去掉只在关闭按钮上用到的 onDismiss）。 */
+@Composable
+internal fun AffectPanelContent(conv: Conversation) {
     val convJs = remember(conv) { toJs(conv) }
 
     val current = remember(convJs) { Affect.affectSnapshots(convJs, 1).lastOrNull() }
@@ -45,81 +61,72 @@ fun AffectPanelDialog(conv: Conversation, onDismiss: () -> Unit) {
     val tier = Affect.tier(aff)
     val relation = Affect.tierLabel(tier)
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("affect-close")) { Text("关闭") }
-        },
-        title = { Text("好感度 / 心情") },
-        text = {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text("当前：$mood · $relation（$tier 档） · 好感 ${Affect.r4(aff)}", style = MaterialTheme.typography.bodyMedium)
-                if (current == null) {
-                    Text(
-                        "还没有带 <state> 的回复。第一次聊完就会出现。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("当前：$mood · $relation（$tier 档） · 好感 ${Affect.r4(aff)}", style = MaterialTheme.typography.bodyMedium)
+        if (current == null) {
+            Text(
+                "还没有带 <state> 的回复。第一次聊完就会出现。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
-                if (series.size >= 2) {
-                    Text("最近 ${series.size} 轮好感走势", style = MaterialTheme.typography.labelLarge)
-                    val line = MaterialTheme.colorScheme.primary
-                    val grid = MaterialTheme.colorScheme.outlineVariant
-                    Canvas(Modifier.fillMaxWidth().height(72.dp).testTag("affect-spark")) {
-                        fun y(v: Double) = size.height - 4f - (v.coerceIn(0.0, 1.0).toFloat() * (size.height - 8f))
-                        // 基准线（BASE_AFF = 0.30）
-                        val by = y(Affect.BASE_AFF)
-                        drawLine(grid, Offset(0f, by), Offset(size.width, by), strokeWidth = 1f)
-                        var prev: Offset? = null
-                        series.forEachIndexed { i, v ->
-                            val x = 2f + i * (size.width - 4f) / (series.size - 1)
-                            val p = Offset(x, y(v))
-                            prev?.let { drawLine(line, it, p, strokeWidth = 3f) }
-                            prev = p
-                        }
-                    }
+        if (series.size >= 2) {
+            Text("最近 ${series.size} 轮好感走势", style = MaterialTheme.typography.labelLarge)
+            val line = MaterialTheme.colorScheme.primary
+            val grid = MaterialTheme.colorScheme.outlineVariant
+            Canvas(Modifier.fillMaxWidth().height(72.dp).testTag("affect-spark")) {
+                fun y(v: Double) = size.height - 4f - (v.coerceIn(0.0, 1.0).toFloat() * (size.height - 8f))
+                // 基准线（BASE_AFF = 0.30）
+                val by = y(Affect.BASE_AFF)
+                drawLine(grid, Offset(0f, by), Offset(size.width, by), strokeWidth = 1f)
+                var prev: Offset? = null
+                series.forEachIndexed { i, v ->
+                    val x = 2f + i * (size.width - 4f) / (series.size - 1)
+                    val p = Offset(x, y(v))
+                    prev?.let { drawLine(line, it, p, strokeWidth = 3f) }
+                    prev = p
                 }
+            }
+        }
 
-                val missTotal = (missing["total"] as? Number)?.toInt() ?: 0
-                val missCount = (missing["missing"] as? Number)?.toInt() ?: 0
+        val missTotal = (missing["total"] as? Number)?.toInt() ?: 0
+        val missCount = (missing["missing"] as? Number)?.toInt() ?: 0
+        Text(
+            "漏标：最近 $missTotal 轮里 $missCount 轮没有 <state>",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (Affect.shouldDemoState(convJs)) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (Affect.shouldDemoState(convJs)) {
+            Text(
+                "漏标偏多，下一轮请求会拿存盘的好感值给历史助手消息补出 <state> 示范（至多 ${Affect.DEMO_K} 条，不写入历史）。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        val softCount = (guards["softCount"] as? Number)?.toInt() ?: 0
+        val hardCount = (guards["hardCount"] as? Number)?.toInt() ?: 0
+        Text(
+            if (softCount + hardCount == 0) "护栏：这段时间没有触发"
+            else "护栏：强制 $hardCount 次 · 软提醒 $softCount 次",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        (guards["all"] as? Map<*, *>)?.let { all ->
+            if (all.isNotEmpty()) {
                 Text(
-                    "漏标：最近 $missTotal 轮里 $missCount 轮没有 <state>",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (Affect.shouldDemoState(convJs)) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (Affect.shouldDemoState(convJs)) {
-                    Text(
-                        "漏标偏多，下一轮请求会拿存盘的好感值给历史助手消息补出 <state> 示范（至多 ${Affect.DEMO_K} 条，不写入历史）。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                val softCount = (guards["softCount"] as? Number)?.toInt() ?: 0
-                val hardCount = (guards["hardCount"] as? Number)?.toInt() ?: 0
-                Text(
-                    if (softCount + hardCount == 0) "护栏：这段时间没有触发"
-                    else "护栏：强制 $hardCount 次 · 软提醒 $softCount 次",
+                    all.entries.joinToString("、") { (k, v) -> "$k×${(v as? Number)?.toInt() ?: 0}" },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                (guards["all"] as? Map<*, *>)?.let { all ->
-                    if (all.isNotEmpty()) {
-                        Text(
-                            all.entries.joinToString("、") { (k, v) -> "$k×${(v as? Number)?.toInt() ?: 0}" },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
             }
-        },
-    )
+        }
+    }
 }
 
 /**

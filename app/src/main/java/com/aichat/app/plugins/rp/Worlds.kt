@@ -14,10 +14,11 @@ object Worlds {
     /** Date.now().toString(36) + Math.random().toString(36).slice(2, 8) */
     @Volatile var uid: () -> String = { java.lang.Long.toString(System.currentTimeMillis(), 36) + java.lang.Long.toString((Math.random() * 2176782336.0).toLong(), 36) }
 
-    val BLOCK_IDS = listOf("world", "character", "rules", "format", "fewshot", "prohibit", "style")
+    val BLOCK_IDS = listOf("world", "character", "protagonist", "rules", "format", "fewshot", "prohibit", "style")
     val BLOCK_META: Map<String, JObj> = linkedMapOf(
         "world" to jobj("title" to "世界观", "hint" to "世界背景、地点、势力、魔法/科技规则。几乎不改。", "placeholder" to "例：星际联邦与边缘殖民星并存；超光速航行受跃迁门限制…"),
         "character" to jobj("title" to "角色卡", "hint" to "角色身份、性格、说话方式、人物关系。可写必须遵守的情感/语气（如：必须温柔回应、必须称呼对方为…）。", "placeholder" to "例：林晚，28 岁，私家侦探。口吻克制带干幽默。必须：对搭档保持信任与关心；吃醋时用玩笑掩饰。"),
+        "protagonist" to jobj("title" to "主角形象", "hint" to "用户扮演的主角：身份、外貌、性格、说话方式。", "placeholder" to "例：我扮演的沈知秋，26 岁，法医。清瘦，戴银框眼镜；外冷内热，说话直接但留余地…"),
         "rules" to jobj("title" to "RP 规则", "hint" to "例如：NPC 不能读取玩家内心；NPC 只知道自己应该知道的信息；不替玩家决定行动。", "placeholder" to "例：不替玩家做决定；NPC 不知玩家内心独白；第三人称叙述…"),
         "format" to jobj("title" to "输出格式", "hint" to "回复格式、长度、人称、是否带动作描写等。", "placeholder" to "例：第三人称；动作放 *星号*；对白用中文引号；每轮 200–400 字…"),
         "fewshot" to jobj("title" to "示例对白", "hint" to "几段示例对话（Few-shot），展示期望文风。可写高兴/吃醋/紧张等情感对白样例。", "placeholder" to "例：\n用户：今天好累。\n角色：*把热茶推过去* 「先喝一口。我听着。」\n（吃醋）「……那家店人很多吗？你看起来挺开心。」"),
@@ -320,9 +321,9 @@ object Worlds {
     fun filledBlockCount(world: Any?): Int { val b = normalizeWorld(world)["blocks"]; return BLOCK_IDS.count { Js.trim(Js.str(Js.or(b[it], ""))).isNotEmpty() } }
 
     // ---------- 一键粘贴完整设定 → 各块；当前世界 → 分节全文 ----------
-    val SECTION_TITLES = linkedMapOf("world" to "世界观", "character" to "角色卡", "rules" to "RP规则", "format" to "输出格式", "fewshot" to "示例对白", "prohibit" to "禁止事项", "style" to "写作风格")
+    val SECTION_TITLES = linkedMapOf("world" to "世界观", "character" to "角色卡", "protagonist" to "主角形象", "rules" to "RP规则", "format" to "输出格式", "fewshot" to "示例对白", "prohibit" to "禁止事项", "style" to "写作风格")
     private const val KEEP_MARK = "\u2063"
-    private val KNOWN_HEAD = Js.re("^(世界观|世界背景|背景设定|世界设定|角色卡|角色设定|人物设定|角色|RP ?规则|规则|扮演规则|输出格式|回复格式|格式|示例对白|示例对话|对白示例|禁止事项|禁止|写作风格|文风|风格|开场白|开场|开场旁白|精修说明|说明|备注)$", "i")
+    private val KNOWN_HEAD = Js.re("^(世界观|世界背景|背景设定|世界设定|角色卡|角色设定|人物设定|角色|主角形象|主角设定|主角|RP ?规则|规则|扮演规则|输出格式|回复格式|格式|示例对白|示例对话|对白示例|禁止事项|禁止|写作风格|文风|风格|开场白|开场|开场旁白|精修说明|说明|备注)$", "i")
     private val SUB_A = Js.re("^\\s*(?:#+\\s*)?(?:\\*\\*)?【([^】]{1,12})】")
     private val SUB_B = Js.re("^\\s{0,3}#{1,3}\\s+([^\\n]{1,12})\\s*$")
     fun protectSubheads(text: Any?): String = (if (Js.truthy(text)) Js.str(text) else "").split("\n").joinToString("\n") { line ->

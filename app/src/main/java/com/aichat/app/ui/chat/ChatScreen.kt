@@ -135,14 +135,12 @@ fun ChatScreen(
     var versionMenu by rememberSaveable { mutableStateOf<String?>(null) }
     var panel by rememberSaveable { mutableStateOf<String?>(null) }
     var sheet by rememberSaveable { mutableStateOf(0) }          // 1 = 提示词库，2 = 模板
-    var convPlugins by remember { mutableStateOf(false) }
-    var rpPanel by remember { mutableStateOf(false) }
-    var rpMemoryPanel by remember { mutableStateOf(false) }
-    var rpInspect by remember { mutableStateOf(false) }
-    var rpChapter by remember { mutableStateOf(false) }
-    var rpLore by remember { mutableStateOf(false) }
-    var affectPanel by remember { mutableStateOf(false) }
+    // RP 的六个独立面板 + 「本对话插件」收敛成一个合并面板（RpHubDialog）：
+    // null = 关闭；非 null = 打开并停在该 Tab。打开前照旧 controller.ensureConversation()，
+    // Hub 与旧面板一样只在 conv != null 时组合（spec B）。
+    var rpHub by remember { mutableStateOf<RpHubTab?>(null) }
     var pluginErrPanel by remember { mutableStateOf(false) }
+    // 「上下文体检」的菜单入口已撤下（spec A，功能代码保留）；状态与挂载点留着，方便以后从别处再挂。
     var ctxInspect by remember { mutableStateOf(false) }
     // 用 AI 生成角色设定：AutoChar 那套纯函数一直没接线，新 RP 会话里用户从没被问过
     var autoOffer by remember(st.convId) { mutableStateOf(false) }
@@ -424,25 +422,13 @@ fun ChatScreen(
                                 expanded = menu,
                                 onDismiss = { menu = false },
                                 conv = conv,
-                                // 有插件错误时，菜单第一项就是入口（不依赖顶栏那个小气泡被发现）
+                                // 有插件错误时，菜单第一项就是入口（不依赖顶栏那个小气泡被发现）；
+                                // 「插件错误（N）」的文案格式被 PluginErrorsUiTest 锁定，不能改。
                                 extraMenu = if (pluginErrs.isEmpty()) extraMenu else
                                     listOf("插件错误（${pluginErrs.size}）" to { menu = false; pluginErrPanel = true }) + extraMenu,
-                                onSettings = { menu = false; onOpenSettings(SettingsDestination.Main) },
                                 onExport = { menu = false; conv?.let { exportConv(it.id) } },
-                                onConvPlugins = { menu = false; convPlugins = true },
-                                onContext = { menu = false; ctxInspect = true },
-                                onRp = { menu = false; controller.ensureConversation(); rpPanel = true },
-                                onMemory = { menu = false; controller.ensureConversation(); rpMemoryPanel = true },
-                                onInspect = { menu = false; controller.ensureConversation(); rpInspect = true },
-                                onChapter = { menu = false; controller.ensureConversation(); rpChapter = true },
-                                onLore = { menu = false; controller.ensureConversation(); rpLore = true },
-                                onImage = {
-                                    menu = false
-                                    val c = conv ?: return@ChatOverflowMenu
-                                    val p = com.aichat.app.net.ImageGen.buildPromptFromMessages(c.messages)
-                                    if (p.isBlank()) controller.toast("这段对话还没内容可提炼") else onOpenImage(p)
-                                },
-                                onAffect = { menu = false; controller.ensureConversation(); affectPanel = true },
+                                // RP 类入口收敛：合并面板，先懒建对话（体检/生图入口已撤，功能代码保留）
+                                onRpHub = { menu = false; controller.ensureConversation(); rpHub = RpHubTab.STATUS },
                                 onBackup = { menu = false; onOpenSettings(SettingsDestination.DataBackup) },
                             )
                         }
@@ -717,79 +703,37 @@ fun ChatScreen(
         hasSystem = !conv?.systemPrompt.isNullOrEmpty(),
         onApply = { t, text -> sheet = 0; plan = controller.planApplyTemplate(t?.id, t?.name, t?.emoji, text, t?.skill == true) },
         onManage = { sheet = 0; onOpenSettings(SettingsDestination.Templates) }, onDismiss = { sheet = 0 })
-    if (convPlugins) {
-        val perConv = deps.plugins.plugins.filter { it.perConversation }
-        androidx.compose.material3.AlertDialog(onDismissRequest = { convPlugins = false }, title = { Text("本对话插件") },
-            text = { Column {
-                if (perConv.isEmpty()) Text("没有可按对话开关的插件")
-                perConv.forEach { p ->
-                    val on = conv?.let { com.aichat.app.ui.settings.PluginToggles.convEnabled(it.extras, p.id) }
-                        ?: (conv != null && deps.plugins.isActive(p.id, settings, conv))
-                    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(p.name, Modifier.weight(1f))
-                        androidx.compose.material3.Switch(on, { controller.setConversationPlugin(p.id, it) }, enabled = conv != null)
-                    }
-                }
-            } },
-            confirmButton = { TextButton(onClick = { convPlugins = false }) { Text("完成") } })
-    }
-    if (rpMemoryPanel && conv != null) {
-        RpMemoryPanelDialog(
+    // RP 合并面板：状态 / 记忆 / 章节 / 世界书 / 好感度 / 检视 / 插件 各 Tab 的接线与
+    // 原独立对话框一一对应（回调语义不变），只是收敛到 rpHub 一个状态。
+    if (rpHub != null && conv != null) {
+        RpHubDialog(
             conv = conv,
             settings = settings,
-            store = deps.rpMemory,
-            plugin = deps.plugins.plugins.firstOrNull { it.id == "rpmemory" } as? com.aichat.app.plugins.rp.RpMemoryPlugin,
-            onDismiss = { rpMemoryPanel = false },
-            onToast = { controller.toast(it) },
-        )
-    }
-    if (rpPanel && conv != null) {
-        RpPanelDialog(
-            conv = conv,
-            worlds = deps.library.worlds.collectAsState().value,
-            onDismiss = { rpPanel = false },
-            onSave = { blocks -> controller.setRpBlocks(conv.id, blocks) },
-            // 选世界时顺手补开场白（旧版 applyWorld 的行为）；块仍由上面的「保存」统一写
-            onPickWorld = { w -> controller.applyWorld(conv.id, w) },
+            worlds = worlds,
+            initialTab = rpHub ?: RpHubTab.STATUS,
             busy = autoBusy,
             progress = autoProgress,
             outcome = autoOutcome,
+            plugins = deps.plugins.plugins,
+            rpMemoryStore = deps.rpMemory,
+            rpMemoryPlugin = deps.plugins.plugins.firstOrNull { it.id == "rpmemory" } as? com.aichat.app.plugins.rp.RpMemoryPlugin,
+            rpCachePlugin = deps.plugins.plugins.firstOrNull { it.id == "rpcache" } as? com.aichat.app.plugins.rp.RpCachePlugin,
+            onDismiss = { rpHub = null },
+            onSaveRpBlocks = { blocks -> controller.setRpBlocks(conv.id, blocks) },
+            // 选世界时顺手补开场白（旧版 applyWorld 的行为）；块仍由「保存」统一写
+            onPickWorld = { w -> controller.applyWorld(conv.id, w) },
             onGenerate = { overwrite, only ->
                 startAutoChar(roleChar, conv, automatic = false, overwrite = overwrite, only = only)
             },
-        )
-    }
-    if (rpChapter && conv != null) {
-        RpChapterDialog(
-            conv = conv,
-            settings = settings,
-            plugin = deps.plugins.plugins.firstOrNull { it.id == "rpcache" } as? com.aichat.app.plugins.rp.RpCachePlugin,
-            onSaveState = { controller.setRpStateJson(conv.id, it) },
-            onDismiss = { rpChapter = false },
-            onToast = controller::toast,
-        )
-    }
-    if (rpLore && conv != null) {
-        RpLoreDialog(
-            conv = conv,
-            onSaveState = { controller.setRpStateJson(conv.id, it) },
-            onDismiss = { rpLore = false },
-            onToast = controller::toast,
-        )
-    }
-    if (rpInspect && conv != null) {
-        RpInspectDialog(
-            conv = conv,
-            settings = settings,
-            onDismiss = { rpInspect = false },
-            onSaveSettings = { values ->
+            onSaveRpState = { controller.setRpStateJson(conv.id, it) },
+            onSaveRpSettings = { values ->
                 controller.setRpSettings(conv.id, values)
-                rpInspect = false
+                rpHub = null
             },
+            onSetConversationPlugin = { id, on -> controller.setConversationPlugin(id, on) },
+            isActiveOf = { p -> deps.plugins.isActive(p.id, settings, conv) },
+            onToast = controller::toast,
         )
-    }
-    if (affectPanel && conv != null) {
-        AffectPanelDialog(conv, onDismiss = { affectPanel = false })
     }
     if (ctxInspect) {
         ContextInspectorDialog(conv, onDismiss = { ctxInspect = false })
