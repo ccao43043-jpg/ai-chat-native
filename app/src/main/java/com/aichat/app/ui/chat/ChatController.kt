@@ -207,16 +207,8 @@ class ChatController(
     fun applyWorld(id: String, world: com.aichat.app.domain.model.World) {
         scope.launch {
             val c = deps.chats.load(id) ?: return@launch
-            var st = RpState.normalizeState(Js.fromJson(c.rpState) as? JObj ?: JObj())
             val at = System.currentTimeMillis().toDouble()
-            world.blocks.forEach { (blockId, obj) ->
-                val text = (obj["content"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-                if (text.isNotBlank()) {
-                    val res = RpState.setBlock(st, blockId, text, at, null)
-                    st = res["state"] as? JObj ?: st
-                }
-            }
-            var next = c.copy(rpState = Js.toJson(st) as? kotlinx.serialization.json.JsonObject ?: c.rpState)
+            var next = c.copy(rpState = applyWorldRpState(c.rpState, world.blocks, at) ?: c.rpState)
             if (world.greeting.isNotBlank() && next.messages.isEmpty()) {
                 next = next.copy(messages = next.messages + Message(newId(), Role.ASSISTANT, world.greeting, now()))
             }
@@ -263,15 +255,8 @@ class ChatController(
         if (blocks.isEmpty()) return
         scope.launch {
             val c = deps.chats.load(id) ?: return@launch
-            val raw = Js.fromJson(c.rpState) as? JObj ?: JObj()
-            // 必须过一遍 normalizeState：新对话的 rpState 是 {}，blocks 得先建出来，否则 setBlock 里 `as List<*>` 直接 NPE
-            var st = RpState.normalizeState(raw)
             val now = System.currentTimeMillis().toDouble()
-            blocks.forEach { (blockId, content) ->
-                val res = RpState.setBlock(st, blockId, content, now, null)
-                st = res["state"] as? JObj ?: st
-            }
-            save(c.copy(rpState = Js.toJson(st) as? JsonObject ?: c.rpState), touch = false)
+            save(c.copy(rpState = setRpBlocksRpState(c.rpState, blocks, now) ?: c.rpState), touch = false)
         }
     }
 

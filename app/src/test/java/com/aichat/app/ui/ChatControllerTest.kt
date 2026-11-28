@@ -413,4 +413,59 @@ class ChatControllerTest {
         until("不存在则打开最近") { c3.state.value.conv != null }
         assertNotEquals("gone", c3.state.value.convId)
     }
+
+    // ---------------- RP 块写入的两条语义分叉（RpOpsJson 抽取回归） ----------------
+
+    /** applyWorld / setRpBlocks 都在 scope.launch 里异步 load/save，以仓库为准轮询 rpState 某一块直到 cond 成立 */
+    private suspend fun waitRpBlock(repo: ChatRepository, convId: String, blockId: String, what: String, cond: (Map<*, *>) -> Boolean): Map<*, *> {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (true) {
+            val st = repo.load(convId)?.let { com.aichat.app.plugins.js.Js.fromJson(it.rpState) as com.aichat.app.plugins.js.JObj }
+            val b = ((st?.get("blocks") as? List<*>)?.firstOrNull { (it as? Map<*, *>)?.get("id") == blockId }) as? Map<*, *>
+            if (b != null && cond(b)) return b
+            if (System.currentTimeMillis() > deadline) throw AssertionError("$what 超时未落盘：blocks=${st?.get("blocks")}")
+            delay(10)
+        }
+    }
+
+    /** applyWorld：空白世界块整块跳过（连 setBlock 都不调，version 保持 0）；空对话把开场白插成第一条助手消息 */
+    @Test fun applyWorldSkipsBlankBlocksAndSeedsGreeting() = runBlocking {
+        val (c, repo) = make()
+        val conv = repo.create("", "", "世界测试")
+        val world = com.aichat.app.domain.model.World(
+            id = "w-t", emoji = "🌍", name = "测试世界", desc = "", greeting = "欢迎来到测试世界",
+            blocks = mapOf(
+                "world" to JsonObject(mapOf("content" to JsonPrimitive("大陆历三〇七年，帝国分裂。"))),
+                "character" to JsonObject(mapOf("content" to JsonPrimitive("   "))),   // 空白块：必须整块跳过
+                "format" to JsonObject(mapOf("content" to JsonPrimitive(""))),
+            ),
+            blockHash = emptyMap(), version = 1, changelog = emptyList(), createdAt = 1L, updatedAt = 1L)
+        c.applyWorld(conv.id, world)
+        // 开场白只在没有任何消息时补（app.js applyWorld 行为）
+        val deadline = System.currentTimeMillis() + 10_000
+        while (repo.load(conv.id)?.messages?.singleOrNull()?.let { it.role == Role.ASSISTANT && it.content == "欢迎来到测试世界" } != true) {
+            if (System.currentTimeMillis() > deadline) throw AssertionError("开场白未落盘：messages=${repo.load(conv.id)?.messages}")
+            delay(10)
+        }
+        val written = waitRpBlock(repo, conv.id, "world", "非空白块写入") { it["content"] == "大陆历三〇七年，帝国分裂。" }
+        assertEquals(1.0, written["version"])
+        val blank = waitRpBlock(repo, conv.id, "character", "空白块保持原样") { it["version"] == 0.0 }
+        assertEquals("", blank["content"])
+    }
+
+    /** setRpBlocks：把非空块清成空串 → 块被清空 + version+1 + 旧内容进 history（与 applyWorld 的空白跳过是有意分叉） */
+    @Test fun setRpBlocksClearsNonEmptyBlockWithHistory() = runBlocking {
+        val (c, repo) = make()
+        val conv = repo.create("", "", "清块测试")
+        c.setRpBlock(conv.id, "world", "旧世界观：帝国统治大陆。")
+        val first = waitRpBlock(repo, conv.id, "world", "首次写入") { it["content"] == "旧世界观：帝国统治大陆。" }
+        assertEquals(1.0, first["version"])
+        assertEquals(0, (first["history"] as List<*>).size)
+        c.setRpBlocks(conv.id, mapOf("world" to ""))
+        val cleared = waitRpBlock(repo, conv.id, "world", "空串清块") { it["content"] == "" && it["version"] == 2.0 }
+        assertEquals(2.0, cleared["version"])
+        val history = cleared["history"] as List<*>
+        assertEquals(1, history.size)
+        assertEquals("旧世界观：帝国统治大陆。", (history[0] as Map<*, *>)["content"])
+    }
 }
