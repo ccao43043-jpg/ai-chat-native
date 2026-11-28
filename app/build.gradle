@@ -31,8 +31,8 @@ android {
         applicationId 'com.aichat.app'   // 不可改：覆盖安装
         minSdk 24
         targetSdk 34
-        versionCode 191                  // 原生 v1.9.1：安全检索与图片加载优化
-        versionName '1.9.1'
+        versionCode 192                  // 原生 v1.9.2 测试版：菜单精简 / RP 合并面板 / 主角形象栏
+        versionName '1.9.2'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
