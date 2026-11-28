@@ -2,7 +2,7 @@
 
 > **身份：原生重写契约 + 历史起点；2026-11-20 PST 补当前覆盖说明。**
 > 本文原始基线/分工/工期/开发证书属于旧 `ai-chat-app` 重写阶段，不是独立仓库现行发布流程。
-> 当前为 `ai-chat-native main @ 5e4502a` / v1.7.9 / versionCode **179**；现行固定发布证书 SHA-256 为 `a2280dc159acf558a5abd019a3efa00792286d6fd7fee071c4f5ece2e8ac2f52`（见 [SIGNING.md](SIGNING.md)）。旧表的 `6054…` 和 versionCode 100 仅是起点快照，**不能保证跨证书覆盖安装**。
+> 当前基线见 [MASTER-PLAN.md](MASTER-PLAN.md) 文首，本文不再固定版本快照；历史 SHA（如 `5e4502a` / v1.7.9 / versionCode 179）仅 GitHub 固定链接可查。现行固定发布证书 SHA-256 为 `a2280dc159acf558a5abd019a3efa00792286d6fd7fee071c4f5ece2e8ac2f52`（见 [SIGNING.md](SIGNING.md)）。旧表的 `6054…` 和 versionCode 100 仅是起点快照，**不能保证跨证书覆盖安装**。
 > 当前状态与优先级见 [MASTER-PLAN.md](MASTER-PLAN.md)，签名/发版看 [SIGNING.md](SIGNING.md) / [RELEASE.md](RELEASE.md)。保留 §3.5 的契约差异登记职责；其它历史清单不作为未完成验收证明。
 
 > 基线：`origin/main` f6bdd62（v0.28.7，versionCode 89）· 分支 `feat/native-v1` · 工作树 `/workspace/ai-chat-native`

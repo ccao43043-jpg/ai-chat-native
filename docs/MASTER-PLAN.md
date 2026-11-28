@@ -1,7 +1,7 @@
 # 统一路线图（Master Plan）
 
 > **状态：活跃，唯一执行优先级与当前状态来源。** 核对日期 **2026-11-28**。
-> 基线：[`origin/main @ 4d69d31`](https://github.com/ccao43043-jpg/ai-chat-native/commit/4d69d31) = [v1.9.1](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.1)（tag 已推送，Release 发布 **2026-11-27**，main 的 android / instrumented 两条 CI 绿）。
+> 基线：[`origin/main @ f1ee3eb`](https://github.com/ccao43043-jpg/ai-chat-native/commit/f1ee3eb)，本地 main 与 origin/main **同步（0 领先 / 0 落后）**——2026-11-28 本轮 3 个提交（`3c00e96` / `e74081b` / `f1ee3eb`）已全部推送（`git rev-list --count origin/main..main` = 0）；[v1.9.1](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.1) tag 停在 `4d69d31`（Release 发布 **2026-11-27**，main 的 android / instrumented 两条 CI 绿）。核对证据见 [ASSESS-2026-11-28.md](ASSESS-2026-11-28.md)。
 > **历史重建说明**：本仓库 git 历史于 2026-11-24 以 v1.8.1 发布提交为初始提交重建（`e5a9646`）。旧文档引用的 SHA（`5e4502a` / `29a349f` / `2e7794d` 等）不在当前本地历史中；旧提交在 GitHub 远端仍可按固定 SHA 查阅（孤儿历史），各版本发布事实以 [GitHub Releases](https://github.com/ccao43043-jpg/ai-chat-native/releases) 为准。
 > 证据：各版 Release notes、PR #120–#127 状态、CI run 记录，以及本轮源码抽查（B2 接线、`recall.unified` 默认值、lint 配置、`ChatController`/`JsConvLog` 行数）。
 
@@ -14,7 +14,7 @@
 | 版本 | main 与 v1.9.1 tag 同为 `4d69d31`；Release 发布时间 **2026-11-27**；versionCode **191** / versionName **1.9.1** | 已在真机验收（真实设备未验，见模拟器行） |
 | JVM 测试 | v1.9.1 发布验证：**723 个 `@Test` / 104 suite 全过**；main CI android 工作流绿（run 46042169641） | 新功能的线上节费/语义质量指标 |
 | 编译与签名 | 同版 `assembleRelease`（R8）成功，`aapt2` 版本核对、`apksigner` 固定证书（`a228…2f52`）核对通过 | release 的运行时行为已全部验证 |
-| 模拟器 | 同版 **18 tests / 0 failures / 0 errors**（AVD `dsh34` / Android 14）；完成 `v1.9.0 → v1.9.1` 覆盖安装 + 冷启动 | 真机、真实付费服务商、TalkBack/大字号已验收 |
+| 模拟器 | 同版 **16/0（CI tracked 实跑；发布说明的 18 含当时未跟踪的 DialogueShotTest 2 例，未入库不受 CI 保护）**（AVD `dsh34` / Android 14）；完成 `v1.9.0 → v1.9.1` 覆盖安装 + 冷启动 | 真机、真实付费服务商、TalkBack/大字号已验收 |
 | 本轮文档整理 | 读 git log、GitHub Releases / PR / CI run，源码抽查关键接线 | 没有重跑功能测试、构建、模拟器或覆盖安装 |
 
 不再使用「85% / 89%」等混合百分比：代码落地、自动化验证、发布、真机验收是四个不同维度。
@@ -38,8 +38,8 @@
 | **周末省钱收口 T1–T6** | **T1/T2/T3 已随 v1.8.0 发布；T4 已关账；T5 待回填（欠账最久的一项）；T6 B2 已接线（见 §2 P2）** | #120（Flex 按服务商持久化 + 选择器单价）、#121（摘要省钱档 + T4 关账）合入 v1.8.0（`2e7794d`，2026-11-21 发布）；T4 结论见 [ASSESS-2026-11-21.md](ASSESS-2026-11-21.md)；T5 四指标表至今无实测值，要么补对账要么明确写「样本不足/放弃」，不能无限期挂起 |
 | **EXPERIENCE-GUARD** | 代码完成 + 单测/编译通过；**PR #122 仍 OPEN，长期未合并** | 失败恢复入口、思考胶囊守卫、a11y 快集合、测试保护网；合并前需按 PR 内审计报告真机 smoke；若决定不做，也应显式关闭而不是挂着 |
 | #18 / AUTOCHAR S3 | **主体已随 v1.8.1 发布；专项测试与真机验收仍欠** | 三档 `off/ask/auto`、世界作用域询问状态持久化、RP 面板手动生成、批次进度、失败批次重跑、开场白去重已发布（`af21539`/`bb9163b`，v1.8.1 Release notes）；剩余：`AutoCharServiceTest` 回复队列 + 批次级断言、新增 `AutoCharControllerTest`、安全提示/AutoChar 设置页等 Compose 测试项、真实模型生成质量验收。专项现状见 [PLAN-AUTOCHAR-WORLD.md](PLAN-AUTOCHAR-WORLD.md) |
-| #14 发布工程 | **R8 + 验签已在 v1.8.0/v1.8.1/v1.9.1 三版实际执行；lint 门仍关** | `app/build.gradle:74` 仍为 `lint { checkReleaseBuilds false; abortOnError false }`；detekt/ktlint 未接。release 编译 + 验签 ≠ 运行验收（真机项每版单独记） |
-| #15 数据保护 | **不再是「三个目录零测试」；仍有缺口** | `FileTextTest`、`FileStoreTest`、`MigrationTest`、`BlobStoreTest`，CI 含 `DeviceRegressionTest` 备份往返。真实 Android Keystore/SecretStore 仍无专门测试，`returnDefaultValues=true` 仍在；导入中断/磁盘写失败恢复需补证 |
+| #14 发布工程 | **R8 + 验签已在 v1.8.0/v1.8.1/v1.9.1 三版实际执行；lint 门仍关** | `app/build.gradle:74` 仍为 `lint { checkReleaseBuilds false; abortOnError false }`；detekt/ktlint 未接。2026-11-28 lintDebug 首次取证：**118 项 = 87 Error（全部 NewApi，即 minSdk 24 与新 API 的常规差距）+ 20 Warning + 10 Information**；`abortOnError=false` 故 exit 0，未接入门禁（报告 `app/build/reports/lint-results-debug.xml`，2026-11-28 23:54）。release 编译 + 验签 ≠ 运行验收（真机项每版单独记） |
+| #15 数据保护 | **不再是「三个目录零测试」；仍有缺口** | `FileTextTest`、`FileStoreTest`、`MigrationTest`、`BlobStoreTest`，CI 含 `DeviceRegressionTest` 备份往返。真实 SecretStore（AndroidKeyStore）此前零专测；2026-11-28 整改轮已补专项 androidTest（`SecretStoreTest.kt`），本地模拟器（AVD `dsh34`）真跑 **5 tests / 0 failures**（XML 报告 `app/build/outputs/androidTest-results/connected/debug/`），CI instrumented 尚未覆盖该文件（待下次推送后由 CI 承担）。`unitTests.returnDefaultValues` 已于 2026-11-28 翻转为 false（`app/build.gradle:77`），翻转后全量单测 104 suite / 725 tests / 0 failures（本地 XML 审计）；导入中断/磁盘写失败恢复需补证 |
 | CONTEXT M4 / B6 验收 | **代码已合入发布，统一召回默认仍未启用** | `PluginRegistryImpl.assembleRecall`、`RecallBudgetTest`、`RecallBusSoftDedupeTest`；本轮复核 `ContextSlots.kt:131`：`recall.unified` 缺省仍为 false。转正需显式开启/关闭的端到端验证 |
 
 ### P2 · 算法与工程存量
@@ -54,9 +54,9 @@
 | #7c / B2 | **已接线（v1.8.0 C5），auto 档默认关、转正待验证** | v1.8.0：`rpcache.budgetProfile = legacy\|auto`（默认 legacy），auto 按能力表取窗口，gemini 1M 窗口不再被 200k 封顶；本轮复核 `RpCacheCore.kt:619` 有生产调用方。剩余：auto 档真实会话验证后转正；同一图片重复尺寸解析/memo 保留为优化候选 |
 | #8 / D6 op-log 真追加 | **已完成** | `JsConvLog.commit` 用 `store.append`；`ConvLogD6Test` |
 | #9 / B4 路由 | **Beta 已有，埋点/受控探索/统计衰减仍待做** | `Router.chooseUpstream` 已有 Beta 估计、idle sticky、切换成本；无 epsilon/UCB 与时间衰减。先埋点拿观察数据，再决定是否做算法 |
-| #10 ChatController / #11 JsConvLog 拆分 | **未完成** | 本轮复核行数：`ChatController.kt` **915 行**（较上轮 811 行又增长）、`JsConvLog.kt` **947 行**，未拆 SendFlow/VersionOps/RpOps 与 Replay/Diff/Commit/Compact。文件还在变大，拆分决策应尽快做，否则拆分成本继续上升 |
+| #10 ChatController / #11 JsConvLog 拆分 | **第一步已落地（`e74081b`，2026-11-28），剩余组待做** | 拆出 `JsConvLogDiff.kt`（125 行）与 `RpOpsJson.kt`（43 行）纯函数，行为保持；模式为「既有套件先补回归测试（`ChatControllerTest` :432/:457）+ 纯函数抽取」，拆分后全量单测绿。当前行数（2026-11-28 复核）：`ChatController.kt` **900 行**、`JsConvLog.kt` **855 行**。剩余组：ChatController 的「RP / 冻结」(:537) 操作块与流式管线块（`DeltaBuffer`:784 / `startStream`:786 / `onEvent`:833 / `finish`:858）；JsConvLog 的 `applyOp`(:205，12 个 op 分支) 按域拆分或先拆 store 会话层(:610 起)。拆分决策应尽快做，否则拆分成本继续上升 |
 | #12 / B1 重试 | **Retry-After 已完成** | `NetRetry.delayFor`、`RetryAfterTest`；退避为 ±20% 乘性 jitter，不是 Full Jitter |
-| #13 静态检查 / Compose smoke | **部分完成** | CI instrumented 已从 12 例增至 **18 例**（v1.9.1，AVD `dsh34`）；detekt/ktlint 未接 |
+| #13 静态检查 / Compose smoke | **部分完成** | CI instrumented 已从 12 例增至 **16/0（CI tracked 实跑；发布说明的 18 含当时未跟踪的 DialogueShotTest 2 例，未入库不受 CI 保护）**（v1.9.1，AVD `dsh34`）；detekt/ktlint 未接 |
 | #16 图片外置 / B3 文件检索 | **已完成并发布 v1.7.0** | `ChunkRetrieval`、`BlobStore`、引擎/输入栏接线；120k 是入库字符上限；未引用 blob 回收未接调用方 |
 | #17 卫生 | **原批次 + CI 权限已处理** | v1.9.1：`android`/`instrumented` 工作流权限收窄为 `contents: read`，失败日志改 artifact 上传（原 `contents: write` 推分已移除）。不表示再无静默失败 |
 
@@ -84,7 +84,7 @@
 | **v1.8.0（2026-11-21）** | 旁路调用分账（摘要/记忆/搜索改写/角色生成按任务类型独立入账）+ 旁路小出参上限/低思考档 + `summary_model` 对记忆抽取生效；图片请求侧退役 `media.retireOldImages`（默认关）；自适应附件检索预算 `files.adaptiveBudget`（默认关）；**B2 预算能力表接线 `rpcache.budgetProfile`（默认 legacy）**。单测 693/0、instrumented 12/0；可从 1.7.9 覆盖安装 | PR #123/#124，[Release notes](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.8.0) |
 | **v1.8.1（2026-11-24）** | Flex 统一生效（`ProviderRules.effectiveModel` 单一入口 + 顶栏实际模型）；安全拦截独立结果 `SAFETY_BLOCKED`（不计成功率、不重试、草稿保留）；旁路任务类型入账；**AutoChar 三档 + 世界作用域询问状态 + 分批角色书（失败批次可重跑）**；UI 对比度/触控/宽屏 720dp/回到底部浮标。单测 698/103 suite、instrumented 13/0；**真机未验** | PR #125，[Release notes](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.8.1)；实现细节见 [HANDOVER-1.8.0-2026-11-23.md](HANDOVER-1.8.0-2026-11-23.md)（注意：该交接的 §3 内容实际随 v1.8.1 发布） |
 | **v1.9.0（2026-11-24）** | RP 对话脚本化分层：台词卡片（角色色相 + 徽记）、动作/内心/旁白四类分离、每角色独立气泡、去盒中盒；解析器与 `isDialogue()` 闸门未改；`DialogueDesignTest`。单测 722/104 suite | PR #126，[Release notes](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.0) |
-| **v1.9.1（2026-11-27）** | 世界书正则/整词 256 项 LRU 编译缓存；知识库 MMR 3-gram 预计算；图片缓存按 `maxDim` 分键 + 图片专用 OkHttp（连接 15s/读取 30s，不携带认证头）+ 缩放后 bitmap 回收；CI 工作流收窄为 `contents: read` + 失败日志 artifact。单测 723/104 suite、instrumented 18/0、`1.9.0→1.9.1` 覆盖安装验证 | PR #127，[Release notes](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.1) |
+| **v1.9.1（2026-11-27）** | 世界书正则/整词 256 项 LRU 编译缓存；知识库 MMR 3-gram 预计算；图片缓存按 `maxDim` 分键 + 图片专用 OkHttp（连接 15s/读取 30s，不携带认证头）+ 缩放后 bitmap 回收；CI 工作流收窄为 `contents: read` + 失败日志 artifact。单测 723/104 suite、instrumented 16/0（CI tracked 实跑；发布说明的 18 含当时未跟踪的 DialogueShotTest 2 例，未入库不受 CI 保护）、`1.9.0→1.9.1` 覆盖安装验证 | PR #127，[Release notes](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.1) |
 | 下一版本 | 未指定 | 不做版本预测；从 §2 存量里选了再定 |
 
 ## 4. 验收口径
@@ -125,3 +125,5 @@ B1/B3/B5/B6 已合入；**B2 已接线（v1.8.0 C5，默认 legacy）**，B4 尚
 - [ASSESS-2026-11-21.md](ASSESS-2026-11-21.md)：周末执行记录（T4 关账、**T5 四指标表至今未回填**）。
 - 本文被整理前的完整滚动记录仍可在 [v1.7.9 固定版本](https://github.com/ccao43043-jpg/ai-chat-native/blob/5e4502a2f39a7372a1e552d3026ccdb8bc215ce6/docs/MASTER-PLAN.md) 查阅（孤儿历史，GitHub 固定 SHA 仍可访问；本地历史重建后旧 SHA 不在本地）。
 - **本轮（2026-11-28）变化**：基线从 v1.7.9 补齐到 v1.9.1；T1–T3/T6/B2/AUTOCHAR S3 主体回写为已发布；T5 与 PR #122 的长期挂起状态显式点名；`ChatController`/`JsConvLog` 行数与 lint 配置按源码复核更新。
+- [ASSESS-2026-11-28.md](ASSESS-2026-11-28.md)：2026-11-28 第二轮四路评估（代码架构 / 测试质量门 / 发布与 git / 文档体系）。复核确认拆分第一步 `e74081b`（`ChatController.kt` 900 行 / `JsConvLog.kt` 855 行）与推送状态（本轮 3 个提交已推送，本地与 origin/main 同步）；单测规模复核 725/104/0（本地 XML 审计）；勘误 ui 层 `plugins.js` import 引用 12→11、instrumented「18/0」实为 CI 16 + 未跟踪 `DialogueShotTest.kt` 2 例（对应口径行已在其后的 2026-11-28 整改轮回写为 16/0，见下一条）。
+- **2026-11-28 整改轮（评估发现修复，未 commit/push）**：① lint 首次取证——`:app:lintDebug` 118 项（87 Error 全 NewApi / 20 Warning / 10 Information），`abortOnError=false` 故 exit 0，报告 `app/build/reports/lint-results-debug.xml`（2026-11-28 23:54），是否接门禁留决策；② `unitTests.returnDefaultValues` true→false 翻转并保留（`app/build.gradle:77`），翻转后全量单测 104 suite / 725 tests / 0 failures（本地 XML 审计，2026-11-28 23:46）；③ instrumented 口径统一为 16/0（§1/§2 #13/§3 三处，18 的构成见 #13 行）；④ 文档修复：[PLAN-ALGO-CACHE.md](PLAN-ALGO-CACHE.md) 顶部勘误标注、[HANDOVER-2026-11-28.md](HANDOVER-2026-11-28.md) 顶部更正块、[README.md](README.md) 历史与参照表补 3 行、[RELEASE.md](RELEASE.md) 基线改 v1.9.1 并补 v1.9.1 CI 变更、[NATIVE_REWRITE_SPEC.md](NATIVE_REWRITE_SPEC.md) 快照行改相对表述、本文 §1/§2/§3/§5.6 回写。**本轮已补**：真实 SecretStore 专项 androidTest（`SecretStoreTest.kt`）已落库，本地模拟器（AVD `dsh34`）真跑 5 tests / 0 failures，终态门禁（全量单测 + androidTest 编译）通过；**留给用户**：lint 门禁与 detekt/ktlint 接入、DialogueShotTest.kt 与 .shots/ 处置、PR #122 合并或关闭、T5 对账、大重构排序。

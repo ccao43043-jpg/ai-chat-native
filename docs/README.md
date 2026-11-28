@@ -15,6 +15,7 @@
 |---|---|---|
 | [HANDOVER-2026-11-28.md](HANDOVER-2026-11-28.md) | 活跃交接 · **自包含，可整份交给接手 AI** | 交接点状态（两个未推送提交）、拆分第一步明细与后续步骤、边界规则、本机构建环境 |
 | [MASTER-PLAN.md](MASTER-PLAN.md) | 活跃 · 唯一执行清单 · **2026-11-28 已回写至 v1.9.1** | 当前基线、完成项、剩余任务与优先级 |
+| [ASSESS-2026-11-28.md](ASSESS-2026-11-28.md) | 活跃 · 本轮评估 · 基线核对快照，非执行清单 | 四维评估（代码架构/质量门/发布与 git/文档体系）：推送状态澄清、拆分第一步复核、勘误（ui `plugins.js` 引用 12→11、instrumented 18→CI 16 + 未跟踪 2）与未复核/未覆盖边界 |
 | [ASSESS-2026-11-21.md](ASSESS-2026-11-21.md) | 执行记录 · **T5 四指标表截至 2026-11-28 仍无回填**（原排期 2026-11-23 周日晚） | T4 关账结论（旁路误认）、四指标表、真机验收记录区 |
 | `tools/billing/`（仓库根，不在 docs） | 对账工具 · fixture 自测通过 · **等待真实账单跑 T5** | OpenRouter CSV 对账三件套（shape/phase/flex），口径三条内建，见其 README |
 | [PLAN-ALGO-CACHE.md](PLAN-ALGO-CACHE.md) | 活跃专项 · B1/B3/B5/B6 已落地；**B2 已随 v1.8.0 接线（默认 legacy，auto 转正待验证）**；B4 待做 | 算法/缓存细节与已实现、拟议开关的区别 |
@@ -41,6 +42,9 @@
 | [structured-diff-plan.md](structured-diff-plan.md) | 实现已落地，历史方案归档 | 原案与实际显式 null 方案、验证边界；真机清单不自动勾选 |
 | [UI_DIFF.md](UI_DIFF.md) | 历史逐屏对照 | v0.29 与原生 v1.0.0 的参照 |
 | [plugins/README.md](plugins/README.md) 及同目录设计稿 | 旧 JS 插件历史参照 | 不能当作 Kotlin 插件接口或当前启用状态；当前边界看 CONTEXT，算法看 ALGO-CACHE |
+| [COST-AUDIT-2026-11-21.md](COST-AUDIT-2026-11-21.md) | 历史审计快照 · **唯一归档候选**：全仓 0 引用、内容已被 v1.8.0 批次吸收；保留原路径不移动 | 成本第一轮只读审计（基线 `70be70b`）；实现状态看 MASTER-PLAN 与 RELEASE-1.8.0-PLAN |
+| [COST-OPTIMIZATION-REPORT-2026-11-22.md](COST-OPTIMIZATION-REPORT-2026-11-22.md) | 历史执行记录 · 内容 = v1.8.0 批次（PR #123）；全仓 1 处引用（RELEASE-1.8.0-PLAN-2026-11-23.md:187） | 周末成本守卫 C1–C5 执行报告与四维口径 |
+| [PLAN-WEEKEND-2026-11-21.md](PLAN-WEEKEND-2026-11-21.md) | 历史存档（自标 📦）；其任务书 `PLAN-COST-OPTIMIZATION-WEEKEND-2026-11-21.md` 不在仓库，属断链 | 周末计划与时段安排；后续排期由 PLAN-WEEKEND-2026-11-22.md 接管 |
 
 ## 维护约定
 

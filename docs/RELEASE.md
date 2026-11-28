@@ -1,6 +1,6 @@
 # 打包与发版
 
-> **现行手册 · 2026-11-20 PST 对照 main `5e4502a` / v1.7.9。** 当前计划见 [MASTER-PLAN.md](MASTER-PLAN.md)；此手册不是发版授权。
+> **现行手册 · 2026-11-28 对照 main `f1ee3eb` / v1.9.1（versionCode 191）。** 当前计划见 [MASTER-PLAN.md](MASTER-PLAN.md)；此手册不是发版授权。
 
 ## 两条产物，别混用
 
@@ -47,10 +47,16 @@ adb shell am start -W -n com.aichat.app/.MainActivity
 
 证书指纹必须是 `A2:28:0D:C1:…:2F:52`（见 `SIGNING.md`）；不对就停，别发。
 
+> **v1.9.1 CI 变更两条**（`3123efc`，2026-11-27，随 v1.9.1 入库）：
+> 1. android / instrumented 两条工作流权限收窄为 `contents: read`（android.yml:13-14 / instrumented.yml:22-23）；
+> 2. 失败日志改为 artifact 上传：android.yml「上传失败日志」(:68，`if: failure()`，取代旧的 `git commit` 留日志方案)、instrumented.yml「上传测试报告与日志」(:66，`if: always()`，含 logcat / uitest-tree 落盘文件)。
+>
+> 上文命令带 `--offline` 是**本机惯例**（依赖缓存见 HANDOVER-2026-11-28 §7）；CI（android.yml）不带 `--offline`，命令为 `./gradlew --no-daemon --stacktrace …`。
+
 ## 已知取舍
 
 - release 包**不可 `run-as`**，出问题时看不了 `files/store/`。排查阶段装 debug 包，两者可互换覆盖安装。
 - CI 会编 release（`.github/workflows/android.yml`），这验证 R8 处理/链接能完成，**不能证明被裁剪后的 serializer/枚举运行时正确**。当前 instrumented 跑 debug 变体；release 运行 smoke 仍是单独出口。
 - `lint { checkReleaseBuilds false; abortOnError false }` 仍在，CI 未跑 lint/detekt；不要写“已建立 release 全质量门”。
-- 当前基线 android CI 与 12 例模拟器报告已核对，详见 [审计证据](ASSESS-2026-11-20.md#1-固定基线与证据分级)；本次文档任务未重跑、未核验 APK 字节/签名、未发布。
+- 当前基线 android CI 与模拟器 instrumented **16 个 tracked @Test（CI 实跑）**已核对（CI 日志与源码计数证据见 [ASSESS-2026-11-28.md](ASSESS-2026-11-28.md) §1；tracked androidTest `@Test` 计数 2026-11-28 实测为 16，另有未跟踪 `DialogueShotTest.kt` 2 例不在 CI 保护内）；本次文档任务未重跑、未核验 APK 字节/签名、未发布。
 - 没有 `network_security_config`：用户自填 http 网关（局域网 Ollama、本地 mock）必须允许明文，见 `AndroidManifest.xml` 的 `usesCleartextTraffic`。
