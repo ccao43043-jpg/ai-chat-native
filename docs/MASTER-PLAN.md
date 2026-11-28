@@ -1,7 +1,7 @@
 # 统一路线图（Master Plan）
 
-> **状态：活跃，唯一执行优先级与当前状态来源。** 核对日期 **2026-11-28**。
-> 基线：[`origin/main @ f1ee3eb`](https://github.com/ccao43043-jpg/ai-chat-native/commit/f1ee3eb)，本地 main 与 origin/main **同步（0 领先 / 0 落后）**——2026-11-28 本轮 3 个提交（`3c00e96` / `e74081b` / `f1ee3eb`）已全部推送（`git rev-list --count origin/main..main` = 0）；[v1.9.1](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.1) tag 停在 `4d69d31`（Release 发布 **2026-11-27**，main 的 android / instrumented 两条 CI 绿）。核对证据见 [ASSESS-2026-11-28.md](ASSESS-2026-11-28.md)。
+> **状态：活跃，唯一执行优先级与当前状态来源。** 核对日期 **2026-11-29**。
+> 基线：main @ `1988996` = [v1.9.2 测试版](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.2)（versionCode 192，pre-release；含 2026-11-28 评估/整改回写与 UI 改造五笔提交）。上一发布基线 [v1.9.1](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.1) `4d69d31`（2026-11-27）。评估证据见 [ASSESS-2026-11-28.md](ASSESS-2026-11-28.md)。
 > **历史重建说明**：本仓库 git 历史于 2026-11-24 以 v1.8.1 发布提交为初始提交重建（`e5a9646`）。旧文档引用的 SHA（`5e4502a` / `29a349f` / `2e7794d` 等）不在当前本地历史中；旧提交在 GitHub 远端仍可按固定 SHA 查阅（孤儿历史），各版本发布事实以 [GitHub Releases](https://github.com/ccao43043-jpg/ai-chat-native/releases) 为准。
 > 证据：各版 Release notes、PR #120–#127 状态、CI run 记录，以及本轮源码抽查（B2 接线、`recall.unified` 默认值、lint 配置、`ChatController`/`JsConvLog` 行数）。
 
@@ -85,6 +85,7 @@
 | **v1.8.1（2026-11-24）** | Flex 统一生效（`ProviderRules.effectiveModel` 单一入口 + 顶栏实际模型）；安全拦截独立结果 `SAFETY_BLOCKED`（不计成功率、不重试、草稿保留）；旁路任务类型入账；**AutoChar 三档 + 世界作用域询问状态 + 分批角色书（失败批次可重跑）**；UI 对比度/触控/宽屏 720dp/回到底部浮标。单测 698/103 suite、instrumented 13/0；**真机未验** | PR #125，[Release notes](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.8.1)；实现细节见 [HANDOVER-1.8.0-2026-11-23.md](HANDOVER-1.8.0-2026-11-23.md)（注意：该交接的 §3 内容实际随 v1.8.1 发布） |
 | **v1.9.0（2026-11-24）** | RP 对话脚本化分层：台词卡片（角色色相 + 徽记）、动作/内心/旁白四类分离、每角色独立气泡、去盒中盒；解析器与 `isDialogue()` 闸门未改；`DialogueDesignTest`。单测 722/104 suite | PR #126，[Release notes](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.0) |
 | **v1.9.1（2026-11-27）** | 世界书正则/整词 256 项 LRU 编译缓存；知识库 MMR 3-gram 预计算；图片缓存按 `maxDim` 分键 + 图片专用 OkHttp（连接 15s/读取 30s，不携带认证头）+ 缩放后 bitmap 回收；CI 工作流收窄为 `contents: read` + 失败日志 artifact。单测 723/104 suite、instrumented 16/0（CI tracked 实跑；发布说明的 18 含当时未跟踪的 DialogueShotTest 2 例，未入库不受 CI 保护）、`1.9.0→1.9.1` 覆盖安装验证 | PR #127，[Release notes](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.1) |
+| **v1.9.2 测试版（2026-11-29，pre-release）** | 聊天页菜单精简（导出本对话/RP 面板/数据与备份，extraMenu 保留）；RP 六面板+本对话插件合并为 RpHubDialog Tab 面板；**主角形象独立栏**（BLOCK_IDS/BLOCK_DEFS/STATIC_DEFS 全链路，空块零输出不破坏 golden，世界模板可携带）；状态面板各栏默认折叠；`unitTests.returnDefaultValues=false`（双变体各 725/0 审计）；新增 SecretStore 真实 KeyVault 专项 androidTest；文档基线回写（ASSESS-2026-11-28 等）。JVM 733 @Test、instrumented 23 例（16 tracked + 5 SecretStore + 2 未跟踪）；R8 + 固定证书验签 + 模拟器安装冷启动（logcat 0 FATAL）；**真机未验** | 本轮 5 提交（`4779d43`/`d124613`/`b32e876`/`1988996` 前的 release 与 docs 提交），[Release notes](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.2) |
 | 下一版本 | 未指定 | 不做版本预测；从 §2 存量里选了再定 |
 
 ## 4. 验收口径
