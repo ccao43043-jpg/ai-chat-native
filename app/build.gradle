@@ -74,7 +74,7 @@ android {
     lint { checkReleaseBuilds false; abortOnError false }
     packaging { resources { excludes += '/META-INF/{AL2.0,LGPL2.1}' } }
     testOptions {
-        unitTests.returnDefaultValues = true
+        unitTests.returnDefaultValues = false
         // CI 上失败时只打一行 "AssertionError at XxxTest.kt:102"，看不出断言内容；
         // 打开完整异常格式后，控制台日志里能直接看到 expected/actual 与栈。
         unitTests.all {
