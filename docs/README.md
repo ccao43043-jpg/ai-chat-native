@@ -1,31 +1,33 @@
 # docs 索引
 
-> **活跃入口 · 最后核对：2026-11-24（1.8.0 构建/验签验收），`release/1.8.0 @ 29a349f`。**
+> **活跃入口 · 最后核对：2026-11-28，`origin/main @ 4d69d31`（= [v1.9.1](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.1) Release）。**
+> 注意：本仓库 git 历史于 2026-11-24 以 v1.8.1 发布提交重建（初始提交 `e5a9646`）；旧文档中的 SHA（`5e4502a` / `29a349f` / `2e7794d` 等）不在本地历史，GitHub 固定 SHA 链接与 Releases 仍可查。
 
 ## 一眼规则
 
 1. 当前状态/优先级只看 [MASTER-PLAN.md](MASTER-PLAN.md) §2；代码完成、自动化验证、已发布、真机验收分开记。
-2. 具体设计看三个专项 PLAN；标成「原方案/拟议」的 API、开关、UI 不表示已经可用。源码与文档冲突时先核对，不能凭勾选宣称实现。
+2. 具体设计看三个专项 PLAN；标成「原方案/拟议」的 API、开关、UI 不表示已经可用。源码与文档冲突时先核对，不能凭勾选宣称实现（例：[PLAN-ALGO-CACHE.md](PLAN-ALGO-CACHE.md) 中「autoBudget 无生产调用方」的表述已过时，B2 已随 v1.8.0 接线，以源码与总计划为准）。
 3. 契约看 [NATIVE_REWRITE_SPEC.md](NATIVE_REWRITE_SPEC.md)（起点是旧重写规格，文首有当前覆盖说明）；签名只按 [SIGNING.md](SIGNING.md)，发版操作按 [RELEASE.md](RELEASE.md)。
 
 ## 当前入口
 
 | 文件 | 类型 / 本次核对状态 | 用途 |
 |---|---|---|
-| [MASTER-PLAN.md](MASTER-PLAN.md) | 活跃 · 唯一执行清单 | 当前基线、完成项、剩余任务与优先级 |
-| [RELEASE-1.8.0-PLAN-2026-11-23.md](RELEASE-1.8.0-PLAN-2026-11-23.md) | 活跃 · **构建验签完成 / 真机未验 / 未发布** | 1.8.0 五项口径、验收证据、未完成项、发布边界与外部 Agent 提示词 |
-| [HANDOVER-1.8.0-2026-11-23.md](HANDOVER-1.8.0-2026-11-23.md) | 交接记录 · 其 §5 由 RELEASE 计划承接 | 1.8.0 实现范围、原定验收与测试欠账 |
-| [PLAN-WEEKEND-2026-11-22.md](PLAN-WEEKEND-2026-11-22.md) | 活跃执行计划 | 本周末收口：真机验收 / T5 对账 / 文档回写的时段、判据与装机记录 |
-| [ASSESS-2026-11-21.md](ASSESS-2026-11-21.md) | 执行记录 · **T5 待回填** | T4 关账结论（旁路误认）、四指标表、真机验收记录区 |
-| [PLAN-ALGO-CACHE.md](PLAN-ALGO-CACHE.md) | 活跃专项 · B1/B3/B5/B6 已落地；B2 设计已细化（参数化+接线）、B4 待做 | 算法/缓存细节与已实现、拟议开关的区别 |
-| `tools/billing/`（仓库根，不在 docs） | 对账工具 · fixture 自测通过 | OpenRouter CSV 对账三件套（shape/phase/flex），口径三条内建，见其 README |
-| [PLAN-CONTEXT-ARCH.md](PLAN-CONTEXT-ARCH.md) | 实施记录 + 剩余范围 | M1–M7 核心已落地；统一召回默认 false；AutoChar 完整 S3 另记欠账，不等于原设计全部完成 |
-| [PLAN-AUTOCHAR-WORLD.md](PLAN-AUTOCHAR-WORLD.md) | 部分完成 · **不是待批准，也不是 S3 全完成** | S1/S2、服务层与首条提示条已落地；RP 独立按钮、三档设置/交互闭环待做 |
-| [ASSESS-2026-11-20.md](ASSESS-2026-11-20.md) | 上轮审计快照，非执行清单 | v1.7.9 的代码/测试/CI/发布证据、勘误及未确认边界 |
-| [GLM-WEEKEND-AUDIT.md](https://github.com/ccao43043-jpg/ai-chat-native/pull/122/files) / [GLM-WEEKEND-REPORT.md](https://github.com/ccao43043-jpg/ai-chat-native/pull/122/files) | 随 PR #122 合并后转正式条目 | EXPERIENCE-GUARD 只读审计（17 项）与周末报告 |
+| [MASTER-PLAN.md](MASTER-PLAN.md) | 活跃 · 唯一执行清单 · **2026-11-28 已回写至 v1.9.1** | 当前基线、完成项、剩余任务与优先级 |
+| [ASSESS-2026-11-21.md](ASSESS-2026-11-21.md) | 执行记录 · **T5 四指标表截至 2026-11-28 仍无回填**（原排期 2026-11-23 周日晚） | T4 关账结论（旁路误认）、四指标表、真机验收记录区 |
+| `tools/billing/`（仓库根，不在 docs） | 对账工具 · fixture 自测通过 · **等待真实账单跑 T5** | OpenRouter CSV 对账三件套（shape/phase/flex），口径三条内建，见其 README |
+| [PLAN-ALGO-CACHE.md](PLAN-ALGO-CACHE.md) | 活跃专项 · B1/B3/B5/B6 已落地；**B2 已随 v1.8.0 接线（默认 legacy，auto 转正待验证）**；B4 待做 | 算法/缓存细节与已实现、拟议开关的区别 |
+| [PLAN-CONTEXT-ARCH.md](PLAN-CONTEXT-ARCH.md) | 实施记录 + 剩余范围 | M1–M7 核心已落地；统一召回默认 false（源码复核于 2026-11-28）；AutoChar 完整 S3 另记欠账 |
+| [PLAN-AUTOCHAR-WORLD.md](PLAN-AUTOCHAR-WORLD.md) | **主体已随 v1.8.1 发布**；专项测试与真机验收待做 | 三档设置、世界作用域询问状态、分批角色书已发布；批次级测试断言、Compose 测试项、真实模型验收仍欠 |
+| [HANDOVER-1.8.0-2026-11-23.md](HANDOVER-1.8.0-2026-11-23.md) | 交接记录 · **其 §3 功能实际随 v1.8.1（2026-11-24）发布**，内部所称「1.8.0」≠ GitHub 的 v1.8.0 | 实现范围、原定验收与测试欠账（AutoChar 测试、lint、release 流程） |
+| [RELEASE-1.8.0-PLAN-2026-11-23.md](RELEASE-1.8.0-PLAN-2026-11-23.md) | 执行计划 · **对应功能已作为 v1.8.1 发布；GitHub v1.8.0（旁路分账批次）已于 2026-11-21 发布** | 1.8 批次的五项口径、验收证据与发布边界；历史执行记录 |
+| [PLAN-WEEKEND-2026-11-22.md](PLAN-WEEKEND-2026-11-22.md) | 执行计划 · **收口期已过；T5 对账未完成，其余项以 MASTER-PLAN 回写为准** | 周末收口的时段、判据与装机记录 |
+| [ASSESS-2026-11-20.md](ASSESS-2026-11-20.md) | 历史审计快照，非执行清单 | v1.7.9 的代码/测试/CI/发布证据、勘误及未确认边界 |
+| [GLM-WEEKEND-AUDIT.md](https://github.com/ccao43043-jpg/ai-chat-native/pull/122/files) / [GLM-WEEKEND-REPORT.md](https://github.com/ccao43043-jpg/ai-chat-native/pull/122/files) | **PR #122 截至 2026-11-28 仍 OPEN**，合并后转正式条目 | EXPERIENCE-GUARD 只读审计（17 项）与周末报告 |
 | [NATIVE_REWRITE_SPEC.md](NATIVE_REWRITE_SPEC.md) | 契约 + 历史起点 | 行为对齐与 §3.5 差异登记；旧证书和旧里程碑不是当前发布指令 |
-| [SIGNING.md](SIGNING.md) | 现行手册 | 固定指纹与覆盖安装前提；私钥/密码永不入库 |
+| [SIGNING.md](SIGNING.md) | 现行手册 | 固定指纹（`a228…2f52`）与覆盖安装前提；私钥/密码永不入库 |
 | [RELEASE.md](RELEASE.md) | 现行手册 | debug/release 区别、R8、签名门与装机 smoke；仅编译不代表运行验收 |
+| [GitHub Releases](https://github.com/ccao43043-jpg/ai-chat-native/releases) | 发布事实来源 | v1.8.0（2026-11-21）/ v1.8.1（11-24）/ v1.9.0（11-24）/ v1.9.1（11-27）四版产物、SHA-256 与验证记录 |
 
 ## 历史与参照（保留原路径）
 
