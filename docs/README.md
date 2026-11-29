@@ -1,6 +1,6 @@
 # docs 索引
 
-> **活跃入口 · 最后核对：2026-11-29，main @ `1988996`（= [v1.9.2 测试版](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.2) pre-release）。**
+> **活跃入口 · 最后核对：2026-11-29，main @ `091a180`（= [v1.9.3 测试版](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.3) pre-release）。**
 > 注意：本仓库 git 历史于 2026-11-24 以 v1.8.1 发布提交重建（初始提交 `e5a9646`）；旧文档中的 SHA（`5e4502a` / `29a349f` / `2e7794d` 等）不在本地历史，GitHub 固定 SHA 链接与 Releases 仍可查。
 
 ## 一眼规则
