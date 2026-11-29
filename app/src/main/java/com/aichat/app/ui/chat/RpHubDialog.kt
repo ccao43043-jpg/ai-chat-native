@@ -44,7 +44,7 @@ enum class RpHubTab(val label: String, val key: String) {
     MEMORY("记忆", "memory"),
     CHAPTER("章节", "chapter"),
     LORE("世界书", "lore"),
-    AFFECT("好感度", "affect"),
+    AFFECT("数值", "affect"),
     INSPECT("检视", "inspect"),
     PLUGINS("插件", "plugins"),
 }

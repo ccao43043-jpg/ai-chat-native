@@ -32,7 +32,7 @@ import kotlinx.serialization.json.JsonObject
 class AffectPlugin @Suppress("UNUSED_PARAMETER") constructor(private val host: PluginHost) : ChatPlugin {
 
     override val id: String get() = "affect"
-    override val name: String get() = "好感度 / 心情"
+    override val name: String get() = "角色数值（好感/欲望/堕落/心情）"
     override val defaultEnabled: Boolean get() = true
 
     /**
@@ -179,10 +179,15 @@ class AffectPlugin @Suppress("UNUSED_PARAMETER") constructor(private val host: P
         val t = Affect.tier(aff)
         val rel = Affect.tierLabel(t)
         val mood = Js.str(s["mood"]).ifEmpty { "平静" }
+        val des = s["desire"]; val cor = s["corrupt"]
+        val dims = (if (des != null) " · 欲" + Affect.desirePct(des) else "") +
+            (if (cor != null) " 堕" + Affect.corruptPct(cor) else "")
         return listOf(
             Badge(
-                plugin = id, text = "$mood · $rel", tone = if (t <= 2) "warn" else "info",
-                detail = "心情 $mood · 关系 $rel（档 $t，好感 ${"%.2f".format(aff)}）",
+                plugin = id, text = "$mood · $rel$dims", tone = if (t <= 2) "warn" else "info",
+                detail = "心情 $mood · 关系 $rel（好感 ${Affect.affPct(aff)}）" +
+                    (if (des != null) " · 欲望 ${Affect.desirePct(des)}（${Affect.desireLabel(des)}）" else "") +
+                    (if (cor != null) " · 堕落 ${Affect.corruptPct(cor)}（${Affect.corruptLabel(cor)}）" else ""),
             ),
         )
     }
@@ -251,9 +256,15 @@ class AffectPlugin @Suppress("UNUSED_PARAMETER") constructor(private val host: P
 
     private fun stripState(text: String): String = Affect.stripState(text) as? String ?: text
 
-    private fun renderTag(st: Any?): String =
-        "[AFFECT] mood=" + (Js.str(st?.let { (it as? Map<*, *>)?.get("mood") }).ifEmpty { "平静" }) +
-            " relation=" + Affect.relationOf(st)
+    private fun renderTag(st: Any?): String {
+        val s = st as? Map<*, *>
+        val mood = Js.str(s?.get("mood")).ifEmpty { "平静" }
+        val des = s?.get("desire")
+        val cor = s?.get("corrupt")
+        return "[AFFECT] mood=" + mood + " relation=" + Affect.relationOf(st) +
+            (if (des != null) " 欲望=" + Affect.desirePct(des) else "") +
+            (if (cor != null) " 堕落=" + Affect.corruptPct(cor) else "")
+    }
 
     private fun fixedProtocol(): String = Affect.protocolText()
 }

@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aichat.app.domain.model.Conversation
 import com.aichat.app.domain.model.Role
@@ -39,7 +42,7 @@ fun AffectPanelDialog(conv: Conversation, onDismiss: () -> Unit) {
         confirmButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.testTag("affect-close")) { Text("关闭") }
         },
-        title = { Text("好感度 / 心情") },
+        title = { Text("角色数值") },
         text = {
             AffectPanelContent(conv = conv)
         },
@@ -56,16 +59,27 @@ internal fun AffectPanelContent(conv: Conversation) {
     val missing = remember(convJs) { Affect.missingStats(convJs, Affect.MISS_WINDOW) }
     val guards = remember(convJs) { Affect.guardStats(convJs) }
 
-    val mood = Js.str(current?.get("mood")).ifEmpty { "平静" }
+    val mood = (current?.get("mood") as? String)?.takeIf { it.isNotEmpty() && it != "null" } ?: "平静"
     val aff = Js.toNumber(current?.get("aff") ?: Affect.BASE_AFF)
     val tier = Affect.tier(aff)
     val relation = Affect.tierLabel(tier)
+    val des = current?.get("desire")
+    val cor = current?.get("corrupt")
 
     Column(
         Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("当前：$mood · $relation（$tier 档） · 好感 ${Affect.r4(aff)}", style = MaterialTheme.typography.bodyMedium)
+        Text("当前：$mood · $relation · 好感 ${Affect.affPct(aff)}", style = MaterialTheme.typography.bodyMedium)
+        StatRow("欲望", Affect.desireLabel(des), des, "affect-desire")
+        StatRow("堕落值", Affect.corruptLabel(cor), cor, "affect-corrupt")
+        if (current != null && des == null && cor == null) {
+            Text(
+                "欲望 / 堕落值由模型在 <state> 里报数（d/f）后才开始记录；旧对话会显示 0。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         if (current == null) {
             Text(
                 "还没有带 <state> 的回复。第一次聊完就会出现。",
@@ -126,6 +140,29 @@ internal fun AffectPanelContent(conv: Conversation) {
                 )
             }
         }
+    }
+}
+
+/** 单个数值维度行：名称 + 档位标签 + 进度条 + 0-100 数值。 */
+@Composable
+private fun StatRow(label: String, tier: String, v: Any?, tag: String) {
+    val pct = if (label == "欲望") Affect.desirePct(v) else Affect.corruptPct(v)
+    Row(
+        Modifier.fillMaxWidth().testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(
+            tier,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        LinearProgressIndicator(
+            progress = { (pct / 100f).coerceIn(0f, 1f) },
+            modifier = Modifier.weight(1f).height(8.dp),
+        )
+        Text("$pct", style = MaterialTheme.typography.bodyMedium)
     }
 }
 

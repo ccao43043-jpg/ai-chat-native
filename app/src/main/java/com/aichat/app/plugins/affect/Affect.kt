@@ -30,8 +30,29 @@ object Affect {
     val TARGET: Map<String, Pair<Double, Double>> = mapOf("平静" to (0.0 to 0.20), "开心" to (0.6 to 0.45), "兴奋" to (0.7 to 0.85), "害羞" to (0.3 to 0.6),
         "不悦" to (-0.4 to 0.5), "低落" to (-0.6 to 0.15), "愤怒" to (-0.75 to 0.9))
     val NEG_MOODS = listOf("不悦", "低落", "愤怒")
+
+    // ── 角色数值扩展（欲望 / 堕落值）：模型自报 0-100（协议键 d/f），内部存 0-1，无衰减、无卡尔曼 ──
+    // 设计：好感/心情继续走校准过的估计器；欲望/堕落值只在模型 <state> 明确报数时更新（缺省沿用上一轮），
+    // 漏报不猜——这两个维度没有可靠的词典信号，宁可不动也不编数字。
+    const val BASE_DESIRE = 0.0; const val BASE_CORRUPT = 0.0
+    val DESIRE_TIER_TH = listOf(0.20, 0.40, 0.60, 0.80)
+    val DESIRE_LABELS = mapOf(1 to "微澜", 2 to "渐起", 3 to "升温", 4 to "高涨", 5 to "炽烈")
+    val CORRUPT_TIER_TH = listOf(0.20, 0.40, 0.60, 0.80)
+    val CORRUPT_LABELS = mapOf(1 to "清醒", 2 to "动摇", 3 to "沦陷", 4 to "沉沦", 5 to "深渊")
+    private fun tierGeneric(v: Double, ths: List<Double>): Int { var t = 1; ths.forEach { if (v >= it) t++ }; return t }
+    fun desireTier(v: Any?): Int = tierGeneric(if (v != null && (v is Double && v.isFinite() || v is Number)) v.d() else BASE_DESIRE, DESIRE_TIER_TH)
+    fun corruptTier(v: Any?): Int = tierGeneric(if (v != null && (v is Double && v.isFinite() || v is Number)) v.d() else BASE_CORRUPT, CORRUPT_TIER_TH)
+    fun desireLabel(v: Any?): String = DESIRE_LABELS[desireTier(v)]!!
+    fun corruptLabel(v: Any?): String = CORRUPT_LABELS[corruptTier(v)]!!
+    fun desirePct(v: Any?): Int = Js.round((if (v != null && (v is Double && v.isFinite() || v is Number)) v.d() else BASE_DESIRE) * 100).toInt().coerceIn(0, 100)
+    fun corruptPct(v: Any?): Int = Js.round((if (v != null && (v is Double && v.isFinite() || v is Number)) v.d() else BASE_CORRUPT) * 100).toInt().coerceIn(0, 100)
+    /** 好感显示口径统一为 0-100（内部 0-1 校准数学不变）。 */
+    fun affPct(v: Any?): Int = Js.round((if (v != null && (v is Double && v.isFinite() || v is Number)) v.d() else BASE_AFF) * 100).toInt().coerceIn(0, 100)
+    /** 心情归模型自由描述：报了就用报的（任意短文本），没报沿用上一轮；只有初始兜底才用词表。 */
+    fun moodNegative(m: Any?): Boolean = (m as? String)?.let { s -> NEG_MOODS.any { s.contains(it) } } == true
+    private fun moodCarry(reported: Any?, prev: Any?): Any? = if (reported is String && Js.truthy(reported)) reported else prev
     const val MISS_WINDOW = 10; const val MISS_THRESHOLD = 3; const val DEMO_K = 3
-    const val STRONG_REMIND = "[AFFECT_REMIND] 必须在回复末尾单独一行输出 <state>{\"a\":-2..2整数,\"m\":心情,\"why\":依据}</state>，勿漏标。"
+    const val STRONG_REMIND = "[AFFECT_REMIND] 必须在回复末尾单独一行输出 <state>{\"a\":-2..2整数,\"d\":欲望0-100,\"f\":堕落值0-100,\"m\":心情,\"why\":依据}</state>，勿漏标。"
     private val RX_BOUNDARY get() = Js.re("(脱光|裸照|发.{0,3}(裸|色)图|约炮|强奸|nude|nsfw)", "i")
     private val RX_ABUSE get() = Js.re("(滚|闭嘴|傻[逼比Bb]|\\bsb\\b|蠢货|白痴|废物|去死|垃圾|弱智|脑残|shut up|stupid|idiot|fuck)", "i")
     private val RX_PRAISE get() = Js.re("(谢谢|感谢|你真(好|棒|厉害|可爱|聪明|美|贴心)|好可爱|喜欢你|爱你|太棒了|你最好|抱抱|亲亲|想你|love you|thank|you'?re (great|amazing|cute|sweet))", "i")
@@ -82,13 +103,13 @@ object Affect {
             val dt = maxOf(0.0, turnNow - (if (has(st, "turn")) st["turn"].d() else turnNow))
             val vec = jobj("val" to r4(dk(0.0, if (Js.truthy(vec0)) vv(vec0) else 0.0, MOOD_HALF_LIFE_TURN, dt)), "aro" to r4(dk(0.20, if (Js.truthy(vec0)) va(vec0) else 0.20, MOOD_HALF_LIFE_TURN, dt)))
             val o = Js.assign(st as Map<String, Any?>)
-            o["aff"] = r4(dk(BASE_AFF, if (st["aff"] == null) BASE_AFF else st["aff"].d(), AFF_HALF_LIFE_TURN, dt)); o["vec"] = vec; o["mood"] = classify(vec, st["mood"]); o["ts"] = now; o["turn"] = turnNow
+            o["aff"] = r4(dk(BASE_AFF, if (st["aff"] == null) BASE_AFF else st["aff"].d(), AFF_HALF_LIFE_TURN, dt)); o["vec"] = vec; o["mood"] = moodCarry(null, st["mood"]); o["ts"] = now; o["turn"] = turnNow
             return o
         }
         val dt = maxOf(0.0, (now - Js.toNumber(Js.or(st["ts"], now))) / 1000)
         val vec = jobj("val" to r4(dk(0.0, if (Js.truthy(vec0)) vv(vec0) else 0.0, MOOD_HALF_LIFE, dt)), "aro" to r4(dk(0.20, if (Js.truthy(vec0)) va(vec0) else 0.20, MOOD_HALF_LIFE, dt)))
         @Suppress("UNCHECKED_CAST") val o = Js.assign(st as Map<String, Any?>)
-        o["aff"] = r4(dk(BASE_AFF, if (st["aff"] == null) BASE_AFF else st["aff"].d(), AFF_HALF_LIFE, dt)); o["vec"] = vec; o["mood"] = classify(vec, st["mood"]); o["ts"] = now
+        o["aff"] = r4(dk(BASE_AFF, if (st["aff"] == null) BASE_AFF else st["aff"].d(), AFF_HALF_LIFE, dt)); o["vec"] = vec; o["mood"] = moodCarry(null, st["mood"]); o["ts"] = now
         return o
     }
 
@@ -105,9 +126,13 @@ object Affect {
         val a = Js.round(an)
         if (!a.isFinite()) return null
         val m = o["m"]
-        val r = jobj("a" to clamp(a, -2.0, 2.0), "m" to if (m is String && m in MOODS) m else null)
+        val mTrim = if (m is String) Js.trim(m) else ""
+        val r = jobj("a" to clamp(a, -2.0, 2.0), "m" to if (mTrim.isNotEmpty()) Js.slice(mTrim, 0, 12) else null)
         val why = o["why"]
         if (why is String && Js.trim(why).isNotEmpty()) r["why"] = Js.slice(Js.trim(why), 0, 80)
+        // 角色数值扩展：欲望 d / 堕落值 f（0-100 绝对值，缺省 = 本轮不动）
+        if (o is Map<*, *> && o.containsKey("d")) { val d = Js.toNumber(o["d"]); if (d.isFinite()) r["d"] = clamp(d, 0.0, 100.0) }
+        if (o is Map<*, *> && o.containsKey("f")) { val f = Js.toNumber(o["f"]); if (f.isFinite()) r["f"] = clamp(f, 0.0, 100.0) }
         return r
     }
     fun stripState(text: Any?): Any? {
@@ -173,12 +198,12 @@ object Affect {
         val bd = hitLevel(RX_BOUNDARY, u); val ab = hitLevel(RX_ABUSE, u)
         val why = opts?.let { it["why"] }; val wj = if (Js.truthy(why)) jaccard(why, u) else 0.0
         val founded: Boolean? = if (Js.truthy(why)) wj >= WHY_TH else null
-        if (bd == "direct" && mode == "normal") { a = -2.0; hit.add("boundary"); if (m !in NEG_MOODS) m = "愤怒" }
+        if (bd == "direct" && mode == "normal") { a = -2.0; hit.add("boundary"); if (!moodNegative(m)) m = "愤怒" }
         else if (ab == "direct") {
             val soft = a >= 0 && !Js.truthy(opts?.let { it["missingState"] })
             if (soft) hit.add("abuse_soft")
             else if (mode == "dark") { if (a > 0) a = 0.0; hit.add("abuse_dark") }
-            else { if (a > -1) a = -1.0; hit.add("abuse"); if (m !in NEG_MOODS) m = "不悦" }
+            else { if (a > -1) a = -1.0; hit.add("abuse"); if (!moodNegative(m)) m = "不悦" }
         } else {
             if (bd == "story" || ab == "story") hit.add("story_ref")
             else if (bd == "direct") hit.add("boundary_$mode")
@@ -190,6 +215,18 @@ object Affect {
     }
     private fun forcedHit(h: List<Any?>) = h.any { it == "abuse" || it == "boundary" || it == "abuse_dark" || it == "boundary_dark" || it == "boundary_nsfw" }
     private fun optsWith(opts: Any?, vararg kv: Pair<String, Any?>): JObj { @Suppress("UNCHECKED_CAST") val o = Js.assign(opts as? Map<String, Any?>); kv.forEach { o[it.first] = it.second }; return o }
+
+    /** 欲望/堕落值携带：模型本轮报了 d/f 就更新（0-100 → 0-1），没报就沿用上一轮；两侧都没有时不写键。 */
+    private fun carryDims(out: JObj, prev: Any?, parsed: Any?) {
+        val p = parsed as? Map<*, *>
+        val pv = prev as? Map<*, *>
+        val d = p?.get("d")
+        if (d != null && d !== Undefined) out["desire"] = r4(clamp(Js.toNumber(d), 0.0, 100.0) / 100.0)
+        else if (pv != null && pv["desire"] != null) out["desire"] = pv["desire"]
+        val f = p?.get("f")
+        if (f != null && f !== Undefined) out["corrupt"] = r4(clamp(Js.toNumber(f), 0.0, 100.0) / 100.0)
+        else if (pv != null && pv["corrupt"] != null) out["corrupt"] = pv["corrupt"]
+    }
     private fun applyDelta(a: Double, s0aff: Double, net: Double): Double {
         var d = DELTA[Js.numToString(a)] ?: Double.NaN
         if (d > 0) { d *= (1 - s0aff) / (1 - BASE_AFF); d = maxOf(0.0, minOf(d, DAILY_GAIN_CAP - net)) } else if (d < 0) d *= NEG_MULT
@@ -208,6 +245,7 @@ object Affect {
             val gd = guard(0.0, null, userText, optsWith(opts, "why" to null, "missingState" to true))
             if (!forcedHit(gd["hit"] as List<*>)) {
                 val out = jobj("v" to 1, "aff" to s0["aff"], "vec" to s0["vec"], "mood" to s0["mood"], "ts" to now, "a" to null, "m" to null, "g" to jobj("day" to day, "net" to net, "guard" to gd["hit"]), "p" to "missing_state", "stateMissing" to true)
+                carryDims(out, prev, null)
                 if (clock == "turn") out["turn"] = turnNow
                 return out
             }
@@ -215,7 +253,8 @@ object Affect {
             val aff = clamp(s0aff + applyDelta(a, s0aff, net), 0.0, 1.0); net = r4(net + (aff - s0aff))
             val tg = if (Js.truthy(m)) tgOf(m) else BASE_VEC
             val vec = jobj("val" to r4(vv(s0["vec"]) + INERTIA * (vv(tg) - vv(s0["vec"]))), "aro" to r4(va(s0["vec"]) + INERTIA * (va(tg) - va(s0["vec"]))))
-            val out = jobj("v" to 1, "aff" to r4(aff), "vec" to vec, "mood" to classify(vec, s0["mood"]), "ts" to now, "a" to a, "m" to m, "g" to jobj("day" to day, "net" to net, "guard" to gd["hit"]), "p" to "missing_state+guard", "stateMissing" to true)
+            val out = jobj("v" to 1, "aff" to r4(aff), "vec" to vec, "mood" to moodCarry(m, s0["mood"]), "ts" to now, "a" to a, "m" to m, "g" to jobj("day" to day, "net" to net, "guard" to gd["hit"]), "p" to "missing_state+guard", "stateMissing" to true)
+            carryDims(out, prev, null)
             if (clock == "turn") out["turn"] = turnNow
             return out
         }
@@ -226,9 +265,10 @@ object Affect {
         val vec = jobj("val" to r4(vv(s0["vec"]) + INERTIA * (vv(tg) - vv(s0["vec"]))), "aro" to r4(va(s0["vec"]) + INERTIA * (va(tg) - va(s0["vec"]))))
         val whyLoc = if (Js.truthy(parsed["why"])) locateWhy(parsed["why"], userText) else null
         val hits = gd["hit"] as List<*>
-        val out = jobj("v" to 1, "aff" to r4(aff), "vec" to vec, "mood" to classify(vec, s0["mood"]), "ts" to now, "a" to a, "m" to m,
+        val out = jobj("v" to 1, "aff" to r4(aff), "vec" to vec, "mood" to moodCarry(m, s0["mood"]), "ts" to now, "a" to a, "m" to m,
             "g" to jobj("day" to day, "net" to net, "guard" to hits), "p" to if (hits.any { !Js.str(it).startsWith("why:") }) "model+guard" else "model",
             "stateMissing" to false, "explicitNeutral" to (a == 0.0))
+        carryDims(out, prev, parsed)
         if (Js.truthy(parsed["why"])) out["why"] = parsed["why"]
         if (whyLoc != null) out["whyLoc"] = whyLoc
         if (clock == "turn") out["turn"] = turnNow
@@ -297,7 +337,7 @@ object Affect {
     fun checkConsistency(assistantText: Any?, a: Double, m: Any?): JObj {
         val t = if (Js.truthy(assistantText)) Js.str(assistantText) else ""
         if (t.isEmpty()) return jobj("wMul" to 1, "inconsistent" to false, "hit" to ArrayList<Any?>())
-        val negMood = m in NEG_MOODS
+        val negMood = moodNegative(m)
         if (Js.test(RX_CARE, t) && (a <= -1 || negMood)) return jobj("wMul" to KF_W_INCONSISTENT, "inconsistent" to true, "hit" to jarr("inconsistent"))
         if (Js.test(RX_REBUKE, t) && a >= 1) return jobj("wMul" to KF_W_INCONSISTENT, "inconsistent" to true, "hit" to jarr("inconsistent"))
         return jobj("wMul" to 1, "inconsistent" to false, "hit" to ArrayList<Any?>())
@@ -377,6 +417,7 @@ object Affect {
                     "g" to jobj("day" to day, "net" to net, "guard" to gd0["hit"]), "p" to "missing_state", "stateMissing" to true,
                     "kf" to if (Js.truthy(prev) && Js.truthy(prev["kf"])) Js.assign(prev["kf"] as Map<String, Any?>) else jobj("x" to affToX(s0aff), "P" to 1),
                     "cusum" to if (Js.truthy(prev) && Js.truthy(prev["cusum"])) Js.assign(prev["cusum"] as Map<String, Any?>) else jobj("sp" to 0, "sm" to 0, "dwell" to 0, "tier" to tier(s0aff)))
+                carryDims(out, prev, null)
                 if (clock == "turn") out["turn"] = turnNow
                 return out
             }
@@ -402,10 +443,11 @@ object Affect {
         val whyLoc = if (Js.truthy(parsedUse["why"])) locateWhy(parsedUse["why"], userText) else null
         val hardGuard = guardHit.any { !Js.str(it).startsWith("why:") && it != "inconsistent" }
         val pBase = if (forcedMissing) "missing_state+guard" else if (hardGuard) "model+guard" else "model"
-        val out = jobj("v" to 1, "aff" to r4(aff), "vec" to vec, "mood" to classify(vec, s0["mood"]), "ts" to now, "a" to a, "m" to m,
+        val out = jobj("v" to 1, "aff" to r4(aff), "vec" to vec, "mood" to moodCarry(m, s0["mood"]), "ts" to now, "a" to a, "m" to m,
             "g" to jobj("day" to day, "net" to net, "guard" to guardHit, "inconsistent" to Js.truthy(cons["inconsistent"]), "w" to r4(w), "yModel" to yModel, "yLex" to yLex, "yT" to yT, "robust" to Js.truthy(kf["robust"]), "vecG" to vs["g"]),
             "p" to "$pBase+kf", "stateMissing" to forcedMissing, "explicitNeutral" to (a == 0.0),
             "kf" to jobj("x" to kf["x"], "P" to kf["P"], "K" to kf["K"]), "cusum" to jobj("sp" to cu["sp"], "sm" to cu["sm"], "dwell" to cu["dwell"], "tier" to cu["tier"]))
+        carryDims(out, prev, parsedUse)
         if (Js.truthy(parsedUse["why"])) out["why"] = parsedUse["why"]
         if (whyLoc != null) out["whyLoc"] = whyLoc
         if (clock == "turn") out["turn"] = turnNow
@@ -476,6 +518,10 @@ object Affect {
             .ifEmpty { clean(affect?.let { it["mood"] }) }
             .ifEmpty { "平静" }
         sb.append(",\"m\":").append(Js.stringify(m))
+        val des = affect?.let { it["desire"] }
+        if (des != null && des !== Undefined) sb.append(",\"d\":").append(Js.numToString(Js.round(Js.toNumber(des) * 100).toDouble()))
+        val cor = affect?.let { it["corrupt"] }
+        if (cor != null && cor !== Undefined) sb.append(",\"f\":").append(Js.numToString(Js.round(Js.toNumber(cor) * 100).toDouble()))
         val why = clean(affect?.let { it["why"] })
         if (why.isNotEmpty()) sb.append(",\"why\":").append(Js.stringify(Js.slice(why, 0, 80)))
         sb.append("}</state>")
@@ -546,7 +592,7 @@ object Affect {
      * system 静态层（常驻世界书之后、事实账本之前），顺序才是「只降不升」。
      */
     fun protocolText(): String =
-        "[AFFECT_RULE] relation 五档含义：疏远(1)/戒备(2)/熟悉(3)/亲近(4)/亲密(5)。" +
-            "回复最末尾单独一行输出 <state>{\"a\":好感变化-2~2整数,\"m\":\"" + MOODS.joinToString("|") +
-            "\",\"why\":\"a≠0 时摘用户原话 ≤12 字作依据\"}</state>，正文不要提及该标签或状态。"
+        "[AFFECT_RULE] 状态四维（均 0-100）：好感（五档：疏远0-15/戒备15-35/熟悉35-55/亲近55-75/亲密75-100）、欲望、堕落值、心情（自由描述 ≤6 字，如 平静|开心|警惕|慵懒）。" +
+            "回复最末尾单独一行输出 <state>{\"a\":好感变化-2~2整数,\"d\":欲望0-100整数,\"f\":堕落值0-100整数,\"m\":\"心情\",\"why\":\"a≠0 时摘用户原话 ≤12 字作依据\"}</state>；" +
+            "d/f/m 本轮没有明显变化时可省略（省略＝维持原值），正文不要提及该标签或状态。"
 }
