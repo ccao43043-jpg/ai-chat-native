@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.aichat.app.domain.cost.BalanceCore
 import com.aichat.app.ui.common.LocalUiDeps
+import com.aichat.app.ui.theme.Palette
 import com.aichat.app.ui.theme.Space
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -91,7 +94,8 @@ fun BalanceScreen(onBack: () -> Unit, toast: (String) -> Unit) {
 @Composable
 private fun BalanceCard(name: String, entry: JsonObject?, supported: Boolean) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Surface(color = Palette.Surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             if (!supported) {
@@ -131,6 +135,7 @@ private fun BalanceCard(name: String, entry: JsonObject?, supported: Boolean) {
             val at = (it as? JsonPrimitive)?.content?.toLongOrNull()
             if (at != null) Text(fmtTime(at), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
         }
+    }
     }
 }
 

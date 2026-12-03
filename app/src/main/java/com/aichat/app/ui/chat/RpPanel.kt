@@ -124,16 +124,17 @@ internal fun RpPanelContent(
     outcome: AutoCharService.Outcome? = null,
     onGenerate: ((overwrite: Boolean, only: List<String>?) -> Unit)? = null,
     maxContentHeight: Dp = 460.dp,
-    onDirtyChange: (Boolean) -> Unit = {},
+    editedState: Map<String, String>? = null,
+    onEditedStateChange: ((Map<String, String>) -> Unit)? = null,
 ) {
     val defs = remember { RpState.BLOCK_DEFS.filter { it["layer"] == "L1" } }
     val original = remember(conv.id, conv.rpState) { blockContents(conv) }
-    var edited by rememberSaveable(conv.id) { mutableStateOf(emptyMap<String, String>()) }
-    var picking by rememberSaveable(conv.id) { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(edited, original) {
-        onDirtyChange(edited.any { (id, value) -> value != original[id].orEmpty() })
+    var localEdited by rememberSaveable(conv.id) { mutableStateOf(emptyMap<String, String>()) }
+    val edited = editedState ?: localEdited
+    fun setEdited(next: Map<String, String>) {
+        if (onEditedStateChange != null) onEditedStateChange(next) else localEdited = next
     }
-
+    var picking by rememberSaveable(conv.id) { mutableStateOf(false) }
     fun valueOf(id: String): String = edited[id] ?: original[id] ?: ""
 
     Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -179,11 +180,13 @@ internal fun RpPanelContent(
                                 onClick = {
                                     picking = false
                                     onPickWorld?.invoke(w)
+                                    var next = edited
                                     World.BLOCK_IDS.forEach { id ->
                                         val text = (w.blocks[id]?.get("content") as? JsonPrimitive)
                                             ?.takeIf { it.isString }?.content
-                                        if (!text.isNullOrBlank()) edited = edited + (id to text)
+                                        if (!text.isNullOrBlank()) next = next + (id to text)
                                     }
+                                    setEdited(next)
                                 },
                             )
                         }
@@ -195,7 +198,7 @@ internal fun RpPanelContent(
                 val title = def["title"] as? String ?: id
                 val hint = def["hint"] as? String ?: ""
                 val tag = def["tag"] as? String ?: ""
-                RpField(id, title, tag, hint, valueOf(id)) { edited = edited + (id to it) }
+                RpField(id, title, tag, hint, valueOf(id)) { setEdited(edited + (id to it)) }
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {

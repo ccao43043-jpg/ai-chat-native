@@ -31,8 +31,8 @@ android {
         applicationId 'com.aichat.app'   // 不可改：覆盖安装
         minSdk 24
         targetSdk 34
-        versionCode 193                  // 原生 v1.9.3 测试版：角色数值插件（欲望/堕落/心情自由描述/0-100）
-        versionName '1.9.3'
+        versionCode 194
+        versionName '1.9.4'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 

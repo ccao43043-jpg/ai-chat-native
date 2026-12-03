@@ -67,6 +67,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aichat.app.BuildConfig
 import com.aichat.app.ui.common.LocalUiDeps
 import com.aichat.app.ui.theme.Palette
 import com.aichat.app.ui.theme.Space
@@ -162,7 +163,7 @@ fun SettingsRow(title: String, subtitle: String? = null, tag: String? = null, on
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Text(title, color = com.aichat.app.ui.theme.Palette.Fg, fontSize = 15.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = com.aichat.app.ui.theme.Palette.Fg3, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = com.aichat.app.ui.theme.Palette.Fg3, maxLines = 2)
         }
     }
 }
@@ -234,7 +235,7 @@ private fun SettingsMain(onBack: () -> Unit, open: (SettingsDestination) -> Unit
 
             Spacer(Modifier.height(Space.group))
             Text(
-                "版本 1.8.0 · 数据只存在这台设备上",
+                "版本 ${BuildConfig.VERSION_NAME} · 数据只存在这台设备上",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = Space.tight, vertical = Space.titleGap),

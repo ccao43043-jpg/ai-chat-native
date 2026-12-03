@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -88,7 +89,10 @@ fun RpHubDialog(
     var tab by rememberSaveable(conv.id) { mutableStateOf(initialTab) }
     var moreTab by rememberSaveable(conv.id) { mutableStateOf(RpMoreTab.SETTINGS) }
     var chapterBusy by rememberSaveable(conv.id) { mutableStateOf(false) }
-    var hasUnsavedSettings by rememberSaveable(conv.id) { mutableStateOf(false) }
+    var editedSettings by rememberSaveable(conv.id) { mutableStateOf(emptyMap<String, String>()) }
+    val originalSettings = remember(conv.id, conv.rpState) { blockContents(conv) }
+    val changedSettings = editedSettings.filter { (id, value) -> value != originalSettings[id].orEmpty() }
+    val hasUnsavedSettings = changedSettings.isNotEmpty()
     var confirmDiscard by rememberSaveable(conv.id) { mutableStateOf(false) }
     val savedPages = rememberSaveableStateHolder()
 
@@ -175,7 +179,7 @@ fun RpHubDialog(
                                     onDismiss = { moreTab = RpMoreTab.SETTINGS; tab = RpHubTab.STATUS },
                                     onSave = { changes ->
                                         onSaveRpBlocks(changes)
-                                        hasUnsavedSettings = false
+                                        editedSettings = emptyMap()
                                         moreTab = RpMoreTab.SETTINGS
                                         tab = RpHubTab.STATUS
                                     },
@@ -185,7 +189,8 @@ fun RpHubDialog(
                                     outcome = outcome,
                                     onGenerate = onGenerate,
                                     maxContentHeight = androidx.compose.ui.unit.Dp.Unspecified,
-                                    onDirtyChange = { hasUnsavedSettings = it },
+                                    editedState = editedSettings,
+                                    onEditedStateChange = { editedSettings = it },
                                 )
                                 RpMoreTab.LORE -> RpLoreContent(conv, onSaveRpState, onToast,
                                     maxContentHeight = androidx.compose.ui.unit.Dp.Unspecified)
@@ -202,14 +207,20 @@ fun RpHubDialog(
     if (confirmDiscard) AlertDialog(
         onDismissRequest = { confirmDiscard = false },
         title = { Text("还有未保存的设定") },
-        text = { Text("你可以返回设定页保存，或放弃改动后关闭面板。") },
+        text = { Text("保存当前设定、放弃改动，或返回继续编辑。") },
         confirmButton = {
-            TextButton(onClick = { confirmDiscard = false }) { Text("继续编辑") }
+            TextButton(onClick = {
+                onSaveRpBlocks(changedSettings)
+                editedSettings = emptyMap()
+                confirmDiscard = false
+                onDismiss()
+            }) { Text("保存并关闭") }
         },
         dismissButton = {
-            TextButton(onClick = { confirmDiscard = false; hasUnsavedSettings = false; onDismiss() }) {
+            TextButton(onClick = { confirmDiscard = false; editedSettings = emptyMap(); onDismiss() }) {
                 Text("放弃并关闭")
             }
+            TextButton(onClick = { confirmDiscard = false }) { Text("继续编辑") }
         },
     )
 }
