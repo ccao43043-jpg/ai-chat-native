@@ -127,7 +127,7 @@ fun ConversationDrawer(
                 Surface(
                     onClick = onNew,
                     shape = RoundedCornerShape(14.dp),
-                    color = Color.White,
+                    color = Palette.Accent,
                     modifier = Modifier.fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)
                         .height(42.dp).testTag("drawer-new"),
@@ -137,17 +137,17 @@ fun ConversationDrawer(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp), tint = Color(0xFF18181B))
+                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp), tint = Palette.OnAccent)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "新对话", color = Color(0xFF18181B), fontWeight = FontWeight.SemiBold,
+                            "新对话", color = Palette.OnAccent, fontWeight = FontWeight.SemiBold,
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
                 }
             }
 
-            // ── 功能区（Kimi 里这一块在对话记录上方） ──
+            item { DrawerSection("应用") }
             item { DrawerEntry(Icons.Filled.Settings, "设置", "drawer-settings", onOpenSettings) }
             onOpenPlugins?.let { f ->
                 item {
@@ -157,6 +157,7 @@ fun ConversationDrawer(
                     )
                 }
             }
+            item { DrawerSection("创作与资料") }
             onOpenImage?.let { f ->
                 item { DrawerEntry(R.drawable.ic_drawer_image, "生图", "drawer-image", f, trailing = "文字生成图片") }
             }
@@ -189,6 +190,7 @@ fun ConversationDrawer(
                     )
                 }
             }
+            item { DrawerSection("账户") }
             onOpenUsage?.let { f ->
                 item { DrawerEntry(R.drawable.ic_drawer_usage, "用量", "drawer-usage", f, trailing = "Token 统计") }
             }
@@ -267,6 +269,17 @@ fun ConversationDrawer(
             confirmButton = { TextButton(onClick = { onDelete(m.id); deleting = null }) { Text("删除", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } })
     }
+}
+
+@Composable
+private fun DrawerSection(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.labelMedium,
+        color = Palette.Fg3,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+    )
 }
 
 /** 搜索框：灰色圆角，图标 + 占位 */

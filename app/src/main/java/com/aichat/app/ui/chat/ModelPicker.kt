@@ -62,18 +62,16 @@ fun ModelPicker(
     onDismiss: () -> Unit,
     currentThinking: String? = null,
     onThinkingLevel: (String) -> Unit = {},
-    currentFlex: Boolean = false,
-    onFlexChange: (Boolean) -> Unit = {},
+    flexByProvider: Map<String, Boolean> = emptyMap(),
+    onFlexChange: (String, Boolean) -> Unit = { _, _ -> },
 ) {
-    // Flex 只改变「点选时提交的模型串」；开关按服务商的持久值播种（外部真值作 key，
-    // 落盘回来覆盖本地翻转 —— 不能再从 currentModel 重播种，否则重开弹层就把 :flex 洗掉了）
-    var flexOn by remember(currentProvider, currentFlex) { mutableStateOf(currentFlex) }
     val level = ProviderRules.normalizeThinkingLevel(currentThinking)
     ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("model-picker")) {
         LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding()) {
             item(key = "think") { ThinkingLevelRow(level, onThinkingLevel) }
             providers.filter { p -> p.models.any { it.isNotBlank() } }.forEach { p ->
                 val isOr = ProviderRules.isOpenRouterProvider(p)
+                val flexOn = flexByProvider[p.id] ?: false
                 item(key = "h-" + p.id) {
                     Text(p.name + if (p.hasKey) "" else "（未填 Key）", style = MaterialTheme.typography.labelLarge,
                         // primary(#7C3AED) 当文字只有 3.49:1，低于 AA 的 4.5:1；
@@ -87,7 +85,7 @@ fun ModelPicker(
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             .clickable(role = Role.Switch, onClickLabel = if (flexOn) "关闭 Flex 档" else "开启 Flex 档") {
                             val next = !flexOn
-                            flexOn = next; onFlexChange(next)
+                            onFlexChange(p.id, next)
                         }.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -97,13 +95,15 @@ fun ModelPicker(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(checked = flexOn, onCheckedChange = { flexOn = it; onFlexChange(it) },
+                        Switch(checked = flexOn, onCheckedChange = { onFlexChange(p.id, it) },
                             modifier = Modifier.testTag("flex-toggle"))
                     }
                 }
                 items(p.models.filter { it.isNotBlank() }.distinct(), key = { p.id + "/" + it }) { m ->
                     val want = if (isOr) ProviderRules.effectiveModel(m, flexOn) ?: m else m
-                    val current = if (isOr) ProviderRules.effectiveModel(currentModel, flexOn) else currentModel
+                    val current = if (p.id == currentProvider) {
+                        if (isOr) ProviderRules.effectiveModel(currentModel, flexOn) else currentModel
+                    } else null
                     val sel = p.id == currentProvider && current == want
                     // 原来用 `Text("✓ " + …)` 表示选中、「四个空格」占位对齐。
                     // 读屏会把 ✓ 念成「对勾」并和模型名连成一句，四个空格则念成停顿；

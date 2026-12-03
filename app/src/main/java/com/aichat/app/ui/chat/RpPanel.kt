@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.aichat.app.ui.theme.Palette
@@ -122,17 +123,22 @@ internal fun RpPanelContent(
     progress: AutoCharService.Progress? = null,
     outcome: AutoCharService.Outcome? = null,
     onGenerate: ((overwrite: Boolean, only: List<String>?) -> Unit)? = null,
+    maxContentHeight: Dp = 460.dp,
+    onDirtyChange: (Boolean) -> Unit = {},
 ) {
     val defs = remember { RpState.BLOCK_DEFS.filter { it["layer"] == "L1" } }
     val original = remember(conv.id, conv.rpState) { blockContents(conv) }
-    val edited = remember(conv.id) { mutableStateMapOf<String, String>() }
-    var picking by remember { mutableStateOf(false) }
+    var edited by rememberSaveable(conv.id) { mutableStateOf(emptyMap<String, String>()) }
+    var picking by rememberSaveable(conv.id) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(edited, original) {
+        onDirtyChange(edited.any { (id, value) -> value != original[id].orEmpty() })
+    }
 
     fun valueOf(id: String): String = edited[id] ?: original[id] ?: ""
 
     Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("RP 状态", color = Palette.Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("角色与世界设定", color = Palette.Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(onClick = onDismiss) { Text("✕", color = Palette.Fg2) }
         }
         Text(
@@ -141,7 +147,7 @@ internal fun RpPanelContent(
             fontSize = 12.sp,
         )
         Column(
-            Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(top = 12.dp),
+            Modifier.heightIn(max = maxContentHeight).verticalScroll(rememberScrollState()).padding(top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             AutoCharGenerateSection(
@@ -176,7 +182,7 @@ internal fun RpPanelContent(
                                     World.BLOCK_IDS.forEach { id ->
                                         val text = (w.blocks[id]?.get("content") as? JsonPrimitive)
                                             ?.takeIf { it.isString }?.content
-                                        if (!text.isNullOrBlank()) edited[id] = text
+                                        if (!text.isNullOrBlank()) edited = edited + (id to text)
                                     }
                                 },
                             )
@@ -189,11 +195,11 @@ internal fun RpPanelContent(
                 val title = def["title"] as? String ?: id
                 val hint = def["hint"] as? String ?: ""
                 val tag = def["tag"] as? String ?: ""
-                RpField(id, title, tag, hint, valueOf(id)) { edited[id] = it }
+                RpField(id, title, tag, hint, valueOf(id)) { edited = edited + (id to it) }
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onDismiss) { Text("取消", color = Palette.Fg2, fontSize = 14.sp) }
+            TextButton(onClick = onDismiss) { Text("返回概览", color = Palette.Fg2, fontSize = 14.sp) }
             Spacer(Modifier.padding(4.dp))
             Surface(
                 onClick = {

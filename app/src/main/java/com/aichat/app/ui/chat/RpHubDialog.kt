@@ -1,12 +1,24 @@
 package com.aichat.app.ui.chat
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -14,12 +26,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.aichat.app.data.repo.JsonDocStore
 import com.aichat.app.domain.ChatPlugin
 import com.aichat.app.domain.model.AppSettings
@@ -29,43 +45,33 @@ import com.aichat.app.plugins.rp.AutoCharService
 import com.aichat.app.plugins.rp.RpCachePlugin
 import com.aichat.app.plugins.rp.RpMemoryPlugin
 import com.aichat.app.ui.settings.PluginToggles
+import com.aichat.app.ui.theme.Palette
 import kotlinx.serialization.json.JsonObject
 
-/**
- * RP 合并面板：一张 AlertDialog + Tab（状态 / 记忆 / 章节 / 世界书 / 好感度 / 检视 / 插件），
- * 收编原来溢出菜单里的六个 RP 独立入口和「本对话插件」对话框。
- *
- * 每个 Tab 直接复用各面板抽出的 internal Content（[RpPanelContent] / [RpMemoryPanelContent] /
- * [RpChapterContent] / [RpLoreContent] / [AffectPanelContent] / [RpInspectContent] /
- * [ConvPluginsContent]），原对话框壳保持兼容（spec B）。
- */
 enum class RpHubTab(val label: String, val key: String) {
     STATUS("状态", "status"),
     MEMORY("记忆", "memory"),
     CHAPTER("章节", "chapter"),
-    LORE("世界书", "lore"),
-    AFFECT("数值", "affect"),
-    INSPECT("检视", "inspect"),
-    PLUGINS("插件", "plugins"),
+    MORE("更多", "more"),
 }
 
-/**
- * @param initialTab 打开时选中的 Tab（菜单/徽章入口可以直跳对应页）。
- * @param plugins 注册表的全量插件；插件 Tab 内部按 [ChatPlugin.perConversation] 过滤。
- * @param isActiveOf 本会话是否在跑（deps.plugins.isActive(p.id, settings, conv)，conv 由调用方闭包）。
- */
+private enum class RpMoreTab(val label: String, val key: String) {
+    SETTINGS("角色与世界设定", "settings"),
+    LORE("世界书", "lore"),
+    INSPECT("检视", "inspect"),
+    PLUGINS("本对话插件", "plugins"),
+}
+
 @Composable
 fun RpHubDialog(
     conv: Conversation,
     settings: AppSettings,
     worlds: List<World>,
     initialTab: RpHubTab = RpHubTab.STATUS,
-    /** 状态 Tab 的「AI 角色书」分批生成状态 */
     busy: Boolean = false,
     progress: AutoCharService.Progress? = null,
     outcome: AutoCharService.Outcome? = null,
     plugins: List<ChatPlugin> = emptyList(),
-    /** rp-memory.json 存储；null 时记忆 Tab 显示演示模式空态 */
     rpMemoryStore: JsonDocStore? = null,
     rpMemoryPlugin: RpMemoryPlugin? = null,
     rpCachePlugin: RpCachePlugin? = null,
@@ -79,93 +85,156 @@ fun RpHubDialog(
     isActiveOf: (ChatPlugin) -> Boolean,
     onToast: (String) -> Unit,
 ) {
-    var tab by remember(initialTab) { mutableStateOf(initialTab) }
-    // 章节 Tab 的生成中状态：content 负责发请求，busy 抬到这里（与 RpChapterDialog 薄壳同一套接线）
-    var chapterBusy by remember { mutableStateOf(false) }
+    var tab by rememberSaveable(conv.id) { mutableStateOf(initialTab) }
+    var moreTab by rememberSaveable(conv.id) { mutableStateOf(RpMoreTab.SETTINGS) }
+    var chapterBusy by rememberSaveable(conv.id) { mutableStateOf(false) }
+    var hasUnsavedSettings by rememberSaveable(conv.id) { mutableStateOf(false) }
+    var confirmDiscard by rememberSaveable(conv.id) { mutableStateOf(false) }
+    val savedPages = rememberSaveableStateHolder()
 
-    AlertDialog(
-        onDismissRequest = { if (!chapterBusy) onDismiss() },
-        modifier = Modifier.testTag("rp-hub"),
-        title = { Text("RP 面板") },
-        text = {
-            Column(Modifier.testTag("rp-hub-content")) {
+    fun requestDismiss() {
+        if (chapterBusy) return
+        if (hasUnsavedSettings) confirmDiscard = true else onDismiss()
+    }
+
+    fun back() {
+        when {
+            tab == RpHubTab.MORE && moreTab != RpMoreTab.SETTINGS -> moreTab = RpMoreTab.SETTINGS
+            tab != RpHubTab.STATUS -> tab = RpHubTab.STATUS
+            tab == RpHubTab.STATUS -> requestDismiss()
+        }
+    }
+    BackHandler(onBack = ::back)
+
+    Dialog(
+        onDismissRequest = ::requestDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize().testTag("rp-hub"),
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = ::back, enabled = !chapterBusy, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.ArrowBack, "返回", tint = Palette.Accent)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("RP 面板", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            listOfNotNull(conv.personaName, conv.title.takeIf { it != conv.personaName }).joinToString(" · ").ifEmpty { "当前对话" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                    TextButton(onClick = ::requestDismiss, enabled = !chapterBusy) { Text("完成") }
+                }
                 ScrollableTabRow(
                     selectedTabIndex = tab.ordinal,
-                    edgePadding = 0.dp,
+                    edgePadding = 12.dp,
                     modifier = Modifier.testTag("rp-hub-tabs"),
                 ) {
-                    RpHubTab.entries.forEach { t ->
+                    RpHubTab.entries.forEach { entry ->
                         Tab(
-                            selected = tab == t,
-                            onClick = { tab = t },
-                            modifier = Modifier.testTag("rp-hub-tab-" + t.key),
-                            text = { Text(t.label) },
+                            selected = tab == entry,
+                            onClick = { tab = entry },
+                            modifier = Modifier.testTag("rp-hub-tab-${entry.key}"),
+                            text = { Text(entry.label) },
                         )
                     }
                 }
-                // 各 Tab 的 content 自带滚动与高度上限，这里只负责切换
-                Box(Modifier.padding(top = 8.dp).fillMaxWidth()) {
+                if (tab == RpHubTab.MORE) {
+                    ScrollableTabRow(selectedTabIndex = moreTab.ordinal, edgePadding = 12.dp) {
+                        RpMoreTab.entries.forEach { entry ->
+                            Tab(selected = moreTab == entry, onClick = { moreTab = entry }, text = { Text(entry.label) })
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("rp-hub-content")) {
                     when (tab) {
-                        RpHubTab.STATUS -> RpPanelContent(
-                            conv = conv,
-                            worlds = worlds,
-                            onDismiss = onDismiss,
-                            onSave = onSaveRpBlocks,
-                            onPickWorld = onPickWorld,
-                            busy = busy,
-                            progress = progress,
-                            outcome = outcome,
-                            onGenerate = onGenerate,
-                        )
-                        RpHubTab.MEMORY -> RpMemoryPanelContent(
-                            conv = conv,
-                            settings = settings,
-                            store = rpMemoryStore,
-                            plugin = rpMemoryPlugin,
-                            onToast = onToast,
-                        )
-                        RpHubTab.CHAPTER -> RpChapterContent(
-                            conv = conv,
-                            settings = settings,
-                            plugin = rpCachePlugin,
-                            onSaveState = onSaveRpState,
-                            onToast = onToast,
-                            busy = chapterBusy,
-                            onBusyChange = { chapterBusy = it },
-                        )
-                        RpHubTab.LORE -> RpLoreContent(
-                            conv = conv,
-                            onSaveState = onSaveRpState,
-                            onToast = onToast,
-                        )
-                        RpHubTab.AFFECT -> AffectPanelContent(conv = conv)
-                        RpHubTab.INSPECT -> RpInspectContent(
-                            conv = conv,
-                            settings = settings,
-                            onDismiss = onDismiss,
-                            onSaveSettings = onSaveRpSettings,
-                        )
-                        RpHubTab.PLUGINS -> ConvPluginsContent(
-                            plugins = plugins,
-                            conv = conv,
-                            settings = settings,
-                            isActiveOf = isActiveOf,
-                            onSetConversationPlugin = onSetConversationPlugin,
-                        )
+                        RpHubTab.STATUS -> savedPages.SaveableStateProvider("status-${conv.id}") {
+                            RpOverviewContent(conv, onEdit = { tab = RpHubTab.MORE; moreTab = RpMoreTab.SETTINGS })
+                        }
+                        RpHubTab.MEMORY -> savedPages.SaveableStateProvider("memory-${conv.id}") {
+                            RpMemoryPanelContent(conv, settings, rpMemoryStore, rpMemoryPlugin, onToast,
+                                maxContentHeight = androidx.compose.ui.unit.Dp.Unspecified)
+                        }
+                        RpHubTab.CHAPTER -> savedPages.SaveableStateProvider("chapter-${conv.id}") {
+                            RpChapterContent(conv, settings, rpCachePlugin, onSaveRpState, onToast,
+                                busy = chapterBusy, onBusyChange = { chapterBusy = it },
+                                maxContentHeight = androidx.compose.ui.unit.Dp.Unspecified)
+                        }
+                        RpHubTab.MORE -> savedPages.SaveableStateProvider("more-${conv.id}-${moreTab.key}") {
+                            when (moreTab) {
+                                RpMoreTab.SETTINGS -> RpPanelContent(
+                                    conv, worlds,
+                                    onDismiss = { moreTab = RpMoreTab.SETTINGS; tab = RpHubTab.STATUS },
+                                    onSave = { changes ->
+                                        onSaveRpBlocks(changes)
+                                        hasUnsavedSettings = false
+                                        moreTab = RpMoreTab.SETTINGS
+                                        tab = RpHubTab.STATUS
+                                    },
+                                    onPickWorld = onPickWorld,
+                                    busy = busy,
+                                    progress = progress,
+                                    outcome = outcome,
+                                    onGenerate = onGenerate,
+                                    maxContentHeight = androidx.compose.ui.unit.Dp.Unspecified,
+                                    onDirtyChange = { hasUnsavedSettings = it },
+                                )
+                                RpMoreTab.LORE -> RpLoreContent(conv, onSaveRpState, onToast,
+                                    maxContentHeight = androidx.compose.ui.unit.Dp.Unspecified)
+                                RpMoreTab.INSPECT -> RpInspectContent(conv, settings, onDismiss = {}, onSaveSettings = onSaveRpSettings,
+                                    maxContentHeight = androidx.compose.ui.unit.Dp.Unspecified)
+                                RpMoreTab.PLUGINS -> ConvPluginsContent(plugins, conv, settings, isActiveOf, onSetConversationPlugin)
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+    if (confirmDiscard) AlertDialog(
+        onDismissRequest = { confirmDiscard = false },
+        title = { Text("还有未保存的设定") },
+        text = { Text("你可以返回设定页保存，或放弃改动后关闭面板。") },
+        confirmButton = {
+            TextButton(onClick = { confirmDiscard = false }) { Text("继续编辑") }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
+        dismissButton = {
+            TextButton(onClick = { confirmDiscard = false; hasUnsavedSettings = false; onDismiss() }) {
+                Text("放弃并关闭")
+            }
+        },
     )
 }
 
-/**
- * 「本对话插件」的 text 槽内容：按对话开关的插件列表（含好感度 affect —— 它是 perConversation
- * 插件，这条开关路径不能丢）。原来内联在 ChatScreen 里，Hub 收编后抽到这里。
- *
- * @param plugins 注册表的全量插件，perConversation 过滤在这里做。
- */
+@Composable
+private fun RpOverviewContent(conv: Conversation, onEdit: () -> Unit) {
+    Column(Modifier.fillMaxSize().testTag("rp-overview")) {
+        Surface(
+            color = Palette.Surface,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(conv.personaEmoji?.takeIf { it.isNotBlank() } ?: "✦", style = MaterialTheme.typography.headlineMedium)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(conv.personaName?.takeIf { it.isNotBlank() } ?: "本会话角色", style = MaterialTheme.typography.titleMedium)
+                    Text("角色状态与最近数值", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = onEdit) { Text("编辑设定") }
+            }
+        }
+        AffectPanelContent(conv, showDiagnostics = true, maxHeight = androidx.compose.ui.unit.Dp.Unspecified)
+    }
+}
+
 @Composable
 internal fun ConvPluginsContent(
     plugins: List<ChatPlugin>,
@@ -175,13 +244,16 @@ internal fun ConvPluginsContent(
     onSetConversationPlugin: (String, Boolean) -> Unit,
 ) {
     val perConv = plugins.filter { it.perConversation }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("这些开关只影响当前对话。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (perConv.isEmpty()) Text("没有可按对话开关的插件")
-        perConv.forEach { p ->
-            val on = conv?.let { PluginToggles.convEnabled(it.extras, p.id) } ?: (conv != null && isActiveOf(p))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(p.name, Modifier.weight(1f))
-                Switch(on, { onSetConversationPlugin(p.id, it) }, enabled = conv != null)
+        perConv.forEach { plugin ->
+            val active = conv?.let { PluginToggles.convEnabled(it.extras, plugin.id) } ?: (conv != null && isActiveOf(plugin))
+            Surface(color = Palette.Surface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(plugin.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Switch(active, { onSetConversationPlugin(plugin.id, it) }, enabled = conv != null)
+                }
             }
         }
     }

@@ -538,6 +538,9 @@ fun ChatScreen(
                                 s?.toLiveMessage()?.let { row(it, true) }
                             }
                             items(rev, key = { it.id }, contentType = { it.role }) { m -> row(m, m.id == ChatController.PENDING_USER_ID) }
+                            if (!conv?.personaName.isNullOrBlank()) item(key = "rp-conversation-header") {
+                                RpConversationHeader(conv!!) { rpHub = RpHubTab.STATUS }
+                            }
                         }
                         // 「回到底部」浮标。列表是 reverseLayout，index 0 = 最新一条，
                         // 所以 follow=false 意味着用户往上翻历史了。
@@ -732,7 +735,6 @@ fun ChatScreen(
             onSaveRpState = { controller.setRpStateJson(conv.id, it) },
             onSaveRpSettings = { values ->
                 controller.setRpSettings(conv.id, values)
-                rpHub = null
             },
             onSetConversationPlugin = { id, on -> controller.setConversationPlugin(id, on) },
             isActiveOf = { p -> deps.plugins.isActive(p.id, settings, conv) },
@@ -760,10 +762,46 @@ fun ChatScreen(
         currentThinking = thinking[ProviderRules.thinkingKey(target?.first?.id, target?.second)]
             ?: controller.thinkingLevelOf(target?.first?.id, target?.second),
         onThinkingLevel = { controller.setThinkingLevel(it) },
-        currentFlex = flex[target?.first?.id ?: ""]
-            ?: controller.flexOnOf(target?.first?.id, target?.second),
-        onFlexChange = { on -> controller.setFlexOn(target?.first?.id, on) })
+        flexByProvider = remember(settings.providers, flex, target) {
+            settings.providers.associate { provider ->
+                provider.id to (flex[provider.id] ?: controller.flexOnOf(
+                    provider.id,
+                    target?.second.takeIf { target?.first?.id == provider.id },
+                ))
+            }
+        },
+        onFlexChange = { providerId, on -> controller.setFlexOn(providerId, on) })
     viewing?.let { ImageViewer(it) { viewing = null } }
+}
+
+@Composable
+private fun RpConversationHeader(conv: Conversation, onClick: () -> Unit) {
+    val current = remember(conv) {
+        com.aichat.app.plugins.affect.Affect.affectSnapshots(toJs(conv), 1).lastOrNull()
+    }
+    val mood = (current?.get("mood") as? String)?.takeIf { it.isNotBlank() && it != "null" }
+    val aff = current?.get("aff") as? Number
+    Surface(
+        onClick = onClick,
+        color = Palette.Surface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)
+            .testTag("rp-conversation-header"),
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(conv.personaEmoji?.takeIf { it.isNotBlank() } ?: "✦", fontSize = 24.sp)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Text(conv.personaName ?: "角色", style = MaterialTheme.typography.titleSmall, color = Palette.Fg)
+                Text(
+                    listOfNotNull(mood, aff?.let { "好感 ${com.aichat.app.plugins.affect.Affect.affPct(it)} · ${com.aichat.app.plugins.affect.Affect.tierLabel(com.aichat.app.plugins.affect.Affect.tier(it.toDouble()))}" })
+                        .joinToString(" · ").ifEmpty { "角色状态尚未记录" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text("查看状态  ›", style = MaterialTheme.typography.labelMedium, color = Palette.Accent)
+        }
+    }
 }
 
 

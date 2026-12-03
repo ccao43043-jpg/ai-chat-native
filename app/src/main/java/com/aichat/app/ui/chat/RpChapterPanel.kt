@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.aichat.app.domain.model.AppSettings
 import com.aichat.app.domain.model.Conversation
 import com.aichat.app.plugins.js.JObj
@@ -80,6 +81,7 @@ internal fun RpChapterContent(
     onToast: (String) -> Unit,
     busy: Boolean = false,
     onBusyChange: (Boolean) -> Unit = {},
+    maxContentHeight: Dp = 420.dp,
 ) {
     val scope = rememberCoroutineScope()
     val chapters = remember(conv.rpState) {
@@ -87,7 +89,7 @@ internal fun RpChapterContent(
     }
     val coveredTotal = chapters.sumOf { (it["coveredIds"] as? List<*>)?.size ?: 0 }
 
-    Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+    Column(Modifier.fillMaxWidth().heightIn(max = maxContentHeight).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             "长篇会把最早的一批对话压成章节，只追加不改写；超出章节上限时合并成一章。" +

@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.aichat.app.domain.model.AppSettings
 import com.aichat.app.domain.model.Conversation
 import com.aichat.app.net.ProviderRules
@@ -79,6 +80,7 @@ internal fun RpInspectContent(
     settings: AppSettings,
     onDismiss: () -> Unit,
     onSaveSettings: (Map<String, String>) -> Unit,
+    maxContentHeight: Dp = 460.dp,
 ) {
     val st = remember(conv.id) { RpState.normalizeState(Js.fromJson(conv.rpState) as? JObj ?: JObj()) }
     val s = remember(st) { (st["settings"] as? JObj) ?: JObj() }
@@ -91,17 +93,17 @@ internal fun RpInspectContent(
         runCatching { RpCacheCore.plan(st, conv.systemPrompt ?: settings.systemPrompt, items) }.getOrNull()
     }
 
-    var maxContext by remember { mutableStateOf(RpInspect.num(s["max_context"], 100000).toString()) }
-    var reserve by remember { mutableStateOf(RpInspect.num(s["output_reserve"], 12000).toString()) }
-    var margin by remember { mutableStateOf(RpInspect.num(s["safety_margin"], 2000).toString()) }
-    var cap by remember { mutableStateOf(RpInspect.num(sum["chapter_cap_tokens"], 12000).toString()) }
-    var trigger by remember { mutableStateOf(RpInspect.num(sum["trigger_tokens"], 30000).toString()) }
-    var keepRecent by remember { mutableStateOf(RpInspect.num(sum["keep_recent_turns"], 20).toString()) }
-    var summaryModel by remember { mutableStateOf(Js.str(s["summary_model"])) }
+    var maxContext by androidx.compose.runtime.saveable.rememberSaveable(conv.id) { mutableStateOf(RpInspect.num(s["max_context"], 100000).toString()) }
+    var reserve by androidx.compose.runtime.saveable.rememberSaveable(conv.id) { mutableStateOf(RpInspect.num(s["output_reserve"], 12000).toString()) }
+    var margin by androidx.compose.runtime.saveable.rememberSaveable(conv.id) { mutableStateOf(RpInspect.num(s["safety_margin"], 2000).toString()) }
+    var cap by androidx.compose.runtime.saveable.rememberSaveable(conv.id) { mutableStateOf(RpInspect.num(sum["chapter_cap_tokens"], 12000).toString()) }
+    var trigger by androidx.compose.runtime.saveable.rememberSaveable(conv.id) { mutableStateOf(RpInspect.num(sum["trigger_tokens"], 30000).toString()) }
+    var keepRecent by androidx.compose.runtime.saveable.rememberSaveable(conv.id) { mutableStateOf(RpInspect.num(sum["keep_recent_turns"], 20).toString()) }
+    var summaryModel by androidx.compose.runtime.saveable.rememberSaveable(conv.id) { mutableStateOf(Js.str(s["summary_model"])) }
 
     Column(Modifier.fillMaxWidth()) {
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().heightIn(max = maxContentHeight).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
                 Text(

@@ -147,7 +147,7 @@ fun PluginErrorDot(count: Int, onClick: () -> Unit, modifier: Modifier = Modifie
                 fontSize = 10.sp,
                 lineHeight = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = Palette.Bg,
             )
         }
     }

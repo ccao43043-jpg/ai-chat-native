@@ -181,7 +181,7 @@ fun CodeBlock(b: MdBlock.Code, onCopy: (String) -> Unit) {
     // 旧代码在这里读 isSystemInDarkTheme()，于是系统切浅色时，代码块会渲染成
     // #F4F4F7 白底 + Light 语法配色，嵌在深色的助手气泡里 —— 一块刺眼的白斑。
     // 主题不跟随系统，这里的判断也就不该跟随系统。
-    val bg = Color(0xFF1E1F24)
+    val bg = Palette.Surface2
     val palette = CodePalette.Dark
     val annotated = remember(b.code, b.lang) { highlight(b.code, b.lang, palette) }
     val clip = LocalClipboardManager.current
@@ -190,7 +190,7 @@ fun CodeBlock(b: MdBlock.Code, onCopy: (String) -> Unit) {
             Text(b.lang.ifEmpty { "code" } + if (!b.closed) " …" else "", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             TextButton(onClick = { clip.setText(AnnotatedString(b.code)); onCopy("已复制代码") }) {
-                // primary(#7C3AED) 当文字只有 3.49:1，低于 AA；AccentText 8.87:1
+                // AccentText 在深色代码背景上保留足够对比度。
                 Text("复制", fontSize = 12.sp, color = Palette.AccentText)
             }
         }

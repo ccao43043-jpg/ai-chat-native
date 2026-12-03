@@ -295,8 +295,8 @@ private fun StateLabel(text: String) = Text(text, style = MaterialTheme.typograp
 fun toneColors(tone: String): Pair<androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color> {
     val cs = MaterialTheme.colorScheme
     val fg = when (tone) {
-        "ok" -> androidx.compose.ui.graphics.Color(0xFF16A34A)
-        "warn" -> androidx.compose.ui.graphics.Color(0xFFC27803)
+        "ok" -> com.aichat.app.ui.theme.Palette.Ok
+        "warn" -> cs.tertiary
         "bad" -> cs.error
         else -> cs.primary
     }
