@@ -55,8 +55,8 @@ private val sharedCache = MarkdownCache()
 fun MarkdownText(text: String, modifier: Modifier = Modifier, onCopy: (String) -> Unit = {}) {
     // 解析异常（极端输入）时退回纯文本，不让一条消息拖垮整个列表
     val blocks = remember(text) { runCatching { sharedCache.parse(text) }.getOrElse { listOf(MdBlock.Paragraph(text)) } }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        blocks.forEach { b -> MdBlockView(b, onCopy) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        blocks.forEach { b -> MdBlockView(b, onCopy, book = true) }
     }
 }
 
@@ -98,19 +98,29 @@ fun MarkdownReveal(text: String, modifier: Modifier = Modifier, onCopy: (String)
 fun MarkdownBlock(b: MdBlock, onCopy: (String) -> Unit = {}) = MdBlockView(b, onCopy)
 
 @Composable
-private fun MdBlockView(b: MdBlock, onCopy: (String) -> Unit) {
+private fun MdBlockView(b: MdBlock, onCopy: (String) -> Unit, book: Boolean = false) {
     val typo = MaterialTheme.typography
+    val body = if (book) typo.bodyLarge.copy(fontFamily = FontFamily.Serif, fontSize = 16.sp, lineHeight = 25.sp)
+        else typo.bodyLarge
     when (b) {
-        is MdBlock.Heading -> InlineText(b.text, when (b.level) {
-            1 -> typo.titleLarge; 2 -> typo.titleMedium; else -> typo.titleSmall }.copy(fontWeight = FontWeight.SemiBold))
-        is MdBlock.Paragraph -> InlineText(b.text, typo.bodyLarge)
+        is MdBlock.Heading -> {
+            val heading = if (book) {
+                body.copy(fontSize = if (b.level <= 2) 18.sp else 16.sp, lineHeight = 27.sp)
+            } else when (b.level) {
+                1 -> typo.titleLarge
+                2 -> typo.titleMedium
+                else -> typo.titleSmall
+            }
+            InlineText(b.text, heading.copy(fontWeight = FontWeight.SemiBold))
+        }
+        is MdBlock.Paragraph -> InlineText(b.text, body)
         is MdBlock.Code -> CodeBlock(b, onCopy)
         is MdBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
         is MdBlock.Quote -> {
             val bar = MaterialTheme.colorScheme.outlineVariant
             Column(Modifier.fillMaxWidth().drawBehind { drawRect(bar, size = Size(3.dp.toPx(), size.height)) }.padding(start = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                b.blocks.forEach { MdBlockView(it, onCopy) }
+                b.blocks.forEach { MdBlockView(it, onCopy, book) }
             }
         }
         is MdBlock.ListBlock -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -123,7 +133,7 @@ private fun MdBlockView(b: MdBlock, onCopy: (String) -> Unit) {
                         else -> if (it.indent % 2 == 0) "•" else "◦"
                     }
                     Text(bullet, style = typo.bodyLarge, modifier = Modifier.widthIn(min = 18.dp).padding(end = 4.dp))
-                    InlineText(it.text, typo.bodyLarge)
+                    InlineText(it.text, body)
                 }
             }
         }

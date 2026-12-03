@@ -204,7 +204,7 @@ internal fun RpPanelContent(
                 shape = RoundedCornerShape(10.dp),
                 color = Palette.Accent,
             ) {
-                Text("保存", color = androidx.compose.ui.graphics.Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                Text("保存", color = Palette.OnAccent, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             }
         }
     }
