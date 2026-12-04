@@ -63,6 +63,7 @@ fun UsageScreen(onBack: () -> Unit, toast: (String) -> Unit = {}) {
     var log by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var meta by remember { mutableStateOf<JsonObject?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     var preset by rememberSaveable { mutableStateOf("today") }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     // 自定义区间的两端（取当天 00:00）。用 saveable 保住旋转/重进后的选择。
@@ -73,12 +74,17 @@ fun UsageScreen(onBack: () -> Unit, toast: (String) -> Unit = {}) {
 
     suspend fun load() {
         loading = true
-        val repo = deps.usage
-        if (repo == null) {
-            log = emptyList(); meta = null
-        } else {
-            log = repo.readLog()
-            meta = repo.meta()
+        loadError = null
+        try {
+            val repo = deps.usage
+            if (repo == null) {
+                log = emptyList(); meta = null
+            } else {
+                log = repo.readLog()
+                meta = repo.meta()
+            }
+        } catch (e: Exception) {
+            loadError = e.message ?: "读取用量失败"
         }
         now = System.currentTimeMillis()
         loading = false
@@ -162,6 +168,11 @@ fun UsageScreen(onBack: () -> Unit, toast: (String) -> Unit = {}) {
         when {
             loading -> Text("读取中…", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+            loadError != null -> Column(Modifier.padding(16.dp)) {
+                Text("读取用量失败：$loadError", color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { scope.launch { load() } }) { Text("重试") }
+            }
+
             log.isEmpty() -> Column(Modifier.padding(16.dp)) {
                 Text("还没有用量记录", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
@@ -191,7 +202,7 @@ fun UsageScreen(onBack: () -> Unit, toast: (String) -> Unit = {}) {
                                 StatRow(
                                     title = model,
                                     sub = "${t.requests} 次 · ${fmtTok(t.prompt)} 入 / ${fmtTok(t.completion)} 出 · 命中 ${pct(t.cacheRate)}",
-                                    trailing = if (t.pricedRequests > 0) money(t.cost) else "—",
+                                    trailing = if (t.pricedRequests > 0) money(t.cost) else "暂无估价",
                                 )
                             }
                         }
@@ -211,23 +222,23 @@ private fun SummaryCard(t: UsageReport.Totals) {
     Surface(color = Palette.Surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            StatBlock("费用", if (t.pricedRequests > 0) money(t.cost) else "—")
-            StatBlock("请求", "${t.requests}")
-            StatBlock("命中率", pct(t.cacheRate))
+            StatBlock("费用", if (t.pricedRequests > 0) money(t.cost) else "暂无估价", Modifier.weight(1f))
+            StatBlock("请求", "${t.requests}", Modifier.weight(1f))
+            StatBlock("命中率", pct(t.cacheRate), Modifier.weight(1f))
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            StatBlock("输入", fmtTok(t.prompt))
-            StatBlock("输出", fmtTok(t.completion))
-            StatBlock("合计", fmtTok(t.total))
+            StatBlock("输入", fmtTok(t.prompt), Modifier.weight(1f))
+            StatBlock("输出", fmtTok(t.completion), Modifier.weight(1f))
+            StatBlock("合计", fmtTok(t.total), Modifier.weight(1f))
         }
     }
     }
 }
 
 @Composable
-private fun StatBlock(label: String, value: String) {
-    Column {
+private fun StatBlock(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
         Text(value, style = MaterialTheme.typography.titleMedium)
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

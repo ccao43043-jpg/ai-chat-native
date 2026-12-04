@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -335,6 +337,7 @@ fun ChatScreen(
             onOpenImage = { scope.launch { drawer.close() }; onOpenImageTab() })
     }) {
         Scaffold(
+            containerColor = Palette.Bg,
             contentWindowInsets = WindowInsets(0),
             // 底部没有 Tab 栏了，Snackbar 默认会压住输入条，抬到它上面
             snackbarHost = { SnackbarHost(snack, modifier = Modifier.padding(bottom = 112.dp)) },
@@ -354,7 +357,7 @@ fun ChatScreen(
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         val drawerPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         Box(
-                            Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
                                 .background(Palette.Surface2)
                                 .pressScale(drawerPress)
                                 .clickable(interactionSource = drawerPress, indication = null, role = Role.Button,
@@ -362,56 +365,25 @@ fun ChatScreen(
                                 .testTag("open-drawer"),
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Filled.Menu, "对话列表") }
-                        Row(
-                            Modifier.weight(1f).padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                conv?.title ?: "新对话",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            // 模型是这里最常切的开关，但原来只是一段 12sp 灰字：看起来像副标题、不像可点。
-                            // 加下拉箭头 + 按压反馈，让"能点"这件事有视觉依据。
-                            val modelPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                            Row(
-                                Modifier.padding(start = 8.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
-                                    .pressScale(modelPress)
-                                    .clickable(
-                                        interactionSource = modelPress,
-                                        indication = null,
-                                        role = Role.Button,
-                                        onClickLabel = "切换模型",
-                                    ) {
-                                        if (settings.providers.isEmpty()) onOpenSettings(SettingsDestination.Providers) else picker = true
-                                    }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    .testTag("model-switch"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                AnimatedContent(
-                                    targetState = modelLabel,
-                                    transitionSpec = { fadeIn(tween(modelMotion)) togetherWith fadeOut(tween(modelMotion)) },
-                                    label = "model-in-use",
-                                    modifier = Modifier.testTag("model-in-use"),
-                                ) { label ->
-                                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = Palette.Fg2)
-                                }
-                                Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp), tint = Palette.Fg3)
-                            }
-                        }
-                        // 红点独立成一个行内目标：44dp 命中盒不能再叠在同样 44dp 的「更多」按钮上，
+                        Text(
+                            conv?.title ?: "新对话",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = 21.sp,
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                        )
+                        // 红点独立成一个行内目标：44dp 命中盒不能再叠在「更多」按钮上，
                         // 否则会把按钮的点击整块截走——有插件错误时溢出菜单反而打不开。
-                        // 放在「更多」左侧：出错时按钮左移 44dp，只在错误出现/清空时跳动一次。
+                        // 放在「更多」左侧：出错时按钮左移一个目标，只在错误出现/清空时跳动一次。
                         PluginErrorDot(count = pluginErrs.size, onClick = { pluginErrPanel = true })
                         Box {
 
                             val morePress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                             Box(
-                                Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
                                     .background(Palette.Surface2)
                                     .pressScale(morePress)
                                     .clickable(interactionSource = morePress, indication = null, role = Role.Button,
@@ -433,6 +405,39 @@ fun ChatScreen(
                             )
                         }
                     }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        val modelPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        Row(
+                            Modifier.weight(1f, fill = false).heightIn(min = 48.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
+                                .pressScale(modelPress)
+                                .clickable(
+                                    interactionSource = modelPress,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClickLabel = "切换模型",
+                                ) {
+                                    if (settings.providers.isEmpty()) onOpenSettings(SettingsDestination.Providers) else picker = true
+                                }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .testTag("model-switch"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AnimatedContent(
+                                targetState = modelLabel,
+                                transitionSpec = { fadeIn(tween(modelMotion)) togetherWith fadeOut(tween(modelMotion)) },
+                                label = "model-in-use",
+                                modifier = Modifier.weight(1f, fill = false).testTag("model-in-use"),
+                            ) { label ->
+                                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, lineHeight = 20.sp, color = Palette.Fg2)
+                            }
+                            Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp), tint = Palette.Fg3)
+                        }
+                        ChatMounts.usage?.invoke(conv, settings) ?: DefaultUsageChip(conv, settings)
+                    }
                     if (hbadges.isNotEmpty()) Row(
                         Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 2.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -447,7 +452,6 @@ fun ChatScreen(
 
                             }
                         }
-                        ChatMounts.usage?.invoke(conv, settings) ?: DefaultUsageChip(conv, settings)
                     }
                 }
             },
@@ -527,13 +531,16 @@ fun ChatScreen(
                                 .let { if (wide) it.widthIn(max = Adaptive.contentMax) else it }
                                 .fillMaxSize()
                                 .testTag("messages"),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
                             if (liveKey != null) item(key = liveKey, contentType = "live") {
                                 // live 气泡是唯一订阅流式热数据的地方：每次 flush 只重组这一个 item
                                 val s by remember(controller, st.convId) { controller.streamOf(st.convId) }.collectAsStateWithLifecycle(initialValue = null)
                                 s?.toLiveMessage()?.let { row(it, true) }
                             }
                             items(rev, key = { it.id }, contentType = { it.role }) { m -> row(m, m.id == ChatController.PENDING_USER_ID) }
+                            if (!conv?.personaName.isNullOrBlank()) item(key = "rp-conversation-header") {
+                                RpConversationHeader(conv!!) { rpHub = RpHubTab.STATUS }
+                            }
                         }
                         // 「回到底部」浮标。列表是 reverseLayout，index 0 = 最新一条，
                         // 所以 follow=false 意味着用户往上翻历史了。
@@ -628,7 +635,7 @@ fun ChatScreen(
                     onSend = { if (controller.send(input, st.draftImages, st.draftFiles)) { input = ""; controller.setDraftImages(emptyList()); controller.setDraftFiles(emptyList()) } },
                     onStop = controller::stop, onToast = controller::toast,
                     // 与消息列表同宽居中，否则大屏上正文收口了、输入条还横贯全屏
-                    modifier = Modifier.imePadding().align(Alignment.CenterHorizontally)
+                    modifier = Modifier.imePadding().navigationBarsPadding().align(Alignment.CenterHorizontally)
                         .let { if (wide) it.widthIn(max = Adaptive.contentMax) else it },
                     files = st.draftFiles, onFiles = controller::setDraftFiles,
                     fileSourceMax = if (FileContext.chunkEnabled(settings.plugins)) ChunkRetrieval.SOURCE_MAX else FileText.DEFAULT_FILE_MAX,
@@ -728,7 +735,6 @@ fun ChatScreen(
             onSaveRpState = { controller.setRpStateJson(conv.id, it) },
             onSaveRpSettings = { values ->
                 controller.setRpSettings(conv.id, values)
-                rpHub = null
             },
             onSetConversationPlugin = { id, on -> controller.setConversationPlugin(id, on) },
             isActiveOf = { p -> deps.plugins.isActive(p.id, settings, conv) },
@@ -756,10 +762,46 @@ fun ChatScreen(
         currentThinking = thinking[ProviderRules.thinkingKey(target?.first?.id, target?.second)]
             ?: controller.thinkingLevelOf(target?.first?.id, target?.second),
         onThinkingLevel = { controller.setThinkingLevel(it) },
-        currentFlex = flex[target?.first?.id ?: ""]
-            ?: controller.flexOnOf(target?.first?.id, target?.second),
-        onFlexChange = { on -> controller.setFlexOn(target?.first?.id, on) })
+        flexByProvider = remember(settings.providers, flex, target) {
+            settings.providers.associate { provider ->
+                provider.id to (flex[provider.id] ?: controller.flexOnOf(
+                    provider.id,
+                    target?.second.takeIf { target?.first?.id == provider.id },
+                ))
+            }
+        },
+        onFlexChange = { providerId, on -> controller.setFlexOn(providerId, on) })
     viewing?.let { ImageViewer(it) { viewing = null } }
+}
+
+@Composable
+private fun RpConversationHeader(conv: Conversation, onClick: () -> Unit) {
+    val current = remember(conv) {
+        com.aichat.app.plugins.affect.Affect.affectSnapshots(toJs(conv), 1).lastOrNull()
+    }
+    val mood = (current?.get("mood") as? String)?.takeIf { it.isNotBlank() && it != "null" }
+    val aff = current?.get("aff") as? Number
+    Surface(
+        onClick = onClick,
+        color = Palette.Surface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)
+            .testTag("rp-conversation-header"),
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(conv.personaEmoji?.takeIf { it.isNotBlank() } ?: "✦", fontSize = 24.sp)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Text(conv.personaName ?: "角色", style = MaterialTheme.typography.titleSmall, color = Palette.Fg)
+                Text(
+                    listOfNotNull(mood, aff?.let { "好感 ${com.aichat.app.plugins.affect.Affect.affPct(it)} · ${com.aichat.app.plugins.affect.Affect.tierLabel(com.aichat.app.plugins.affect.Affect.tier(it.toDouble()))}" })
+                        .joinToString(" · ").ifEmpty { "角色状态尚未记录" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text("查看状态  ›", style = MaterialTheme.typography.labelMedium, color = Palette.Accent)
+        }
+    }
 }
 
 

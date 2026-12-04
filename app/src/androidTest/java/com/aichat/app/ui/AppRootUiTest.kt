@@ -4,6 +4,10 @@ import android.content.Context
 import android.util.Log
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
@@ -122,6 +126,19 @@ class AppRootUiTest {
         rule.onAllNodesWithTag("copy")[0].performClick()
     }
 
+    @Test
+    fun composerToolsKeepDraftWhileEditing() {
+        launch()
+        rule.onNodeWithTag("input").performTextInput("工具菜单草稿")
+        rule.onNodeWithTag("attach").performClick()
+        rule.onNodeWithTag("attach-file").assertIsDisplayed()
+        rule.onNodeWithTag("search-toggle").assertIsDisplayed()
+        rule.onNodeWithTag("prompts-open").assertIsDisplayed()
+        rule.onNodeWithTag("templates-open").performClick()
+        rule.waitUntilExists("template-sheet")
+        rule.onNodeWithTag("input").assertTextContains("工具菜单草稿")
+    }
+
     /**
      * 动作胶囊的宽度必须由文字撑开。
      *
@@ -129,13 +146,19 @@ class AppRootUiTest {
      * 「重新生成」（11.5sp × 4 字 + 左右各 10dp ≈ 66dp）被裁成只剩一个半字。
      */
     @Test
-    fun actionPillKeepsFullLabel() {
-        launch()
+    fun primaryMessageActionsFitAt360Dp() {
+        rule.setContent {
+            AiChatTheme { Box(Modifier.width(360.dp)) { AppRoot(FakeDeps.create()) } }
+        }
         rule.onNodeWithTag("input").performTextInput("测试")
         closeKeyboard()
         rule.onNodeWithTag("send").performClick()
         rule.waitUntilExists("regen")
-        rule.onNodeWithTag("regen").assertWidthIsAtLeast(60.dp)
+        rule.onNodeWithTag("messages").performScrollToNode(hasTestTag("regen"))
+        val assistant = hasAnyAncestor(hasTestTag("actions-assistant"))
+        rule.onNode(hasTestTag("copy") and assistant).assertIsDisplayed()
+        rule.onNode(hasTestTag("more") and assistant).assertIsDisplayed()
+        rule.onNodeWithTag("regen").assertIsDisplayed().assertWidthIsAtLeast(60.dp)
     }
 
     /** M2：重新生成 → ‹ 2/2 ›；切回 1/2；编辑用户消息打开全屏编辑器 */

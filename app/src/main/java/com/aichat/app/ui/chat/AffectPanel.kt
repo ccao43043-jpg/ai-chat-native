@@ -1,6 +1,8 @@
 package com.aichat.app.ui.chat
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,11 +18,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.aichat.app.ui.theme.Palette
 import com.aichat.app.domain.model.Conversation
 import com.aichat.app.domain.model.Role
 import com.aichat.app.plugins.affect.Affect
@@ -51,31 +63,35 @@ fun AffectPanelDialog(conv: Conversation, onDismiss: () -> Unit) {
 
 /** 对话框 text 槽内容（纯展示，无状态），参数与原对话框一致（去掉只在关闭按钮上用到的 onDismiss）。 */
 @Composable
-internal fun AffectPanelContent(conv: Conversation) {
+internal fun AffectPanelContent(
+    conv: Conversation,
+    showDiagnostics: Boolean = true,
+    maxHeight: Dp = 460.dp,
+) {
     val convJs = remember(conv) { toJs(conv) }
 
     val current = remember(convJs) { Affect.affectSnapshots(convJs, 1).lastOrNull() }
     val series = remember(convJs) { Affect.series(convJs, 30) }
     val missing = remember(convJs) { Affect.missingStats(convJs, Affect.MISS_WINDOW) }
     val guards = remember(convJs) { Affect.guardStats(convJs) }
+    var diagnosticsExpanded by rememberSaveable(conv.id) { mutableStateOf(false) }
 
-    val mood = (current?.get("mood") as? String)?.takeIf { it.isNotEmpty() && it != "null" } ?: "平静"
-    val aff = Js.toNumber(current?.get("aff") ?: Affect.BASE_AFF)
-    val tier = Affect.tier(aff)
-    val relation = Affect.tierLabel(tier)
+    val mood = (current?.get("mood") as? String)?.takeIf { it.isNotEmpty() && it != "null" } ?: "未记录"
+    val aff = (current?.get("aff") as? Number)?.toDouble()?.takeIf { it.isFinite() }
+    val relation = aff?.let { Affect.tierLabel(Affect.tier(it)) } ?: "未记录"
     val des = current?.get("desire")
     val cor = current?.get("corrupt")
 
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("当前：$mood · $relation · 好感 ${Affect.affPct(aff)}", style = MaterialTheme.typography.bodyMedium)
+        Text("当前：$mood · $relation · 好感 ${aff?.let(Affect::affPct) ?: "未记录"}", style = MaterialTheme.typography.bodyMedium)
         StatRow("欲望", Affect.desireLabel(des), des, "affect-desire")
         StatRow("堕落值", Affect.corruptLabel(cor), cor, "affect-corrupt")
         if (current != null && des == null && cor == null) {
             Text(
-                "欲望 / 堕落值由模型在 <state> 里报数（d/f）后才开始记录；旧对话会显示 0。",
+                "欲望 / 堕落值由模型在 <state> 里报数（d/f）后才开始记录；未记录与真实的 0 分开显示。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -88,25 +104,36 @@ internal fun AffectPanelContent(conv: Conversation) {
             )
         }
 
-        if (series.size >= 2) {
+        if (series.isNotEmpty()) {
             Text("最近 ${series.size} 轮好感走势", style = MaterialTheme.typography.labelLarge)
             val line = MaterialTheme.colorScheme.primary
             val grid = MaterialTheme.colorScheme.outlineVariant
-            Canvas(Modifier.fillMaxWidth().height(72.dp).testTag("affect-spark")) {
+            val first = Affect.affPct(series.first())
+            val last = Affect.affPct(series.last())
+            val trend = when { last > first -> "上升"; last < first -> "下降"; else -> "持平" }
+            Canvas(Modifier.fillMaxWidth().height(72.dp).testTag("affect-spark")
+                .semantics { contentDescription = "好感走势，${series.size} 个样本，起点 $first，当前 $last，$trend" }) {
                 fun y(v: Double) = size.height - 4f - (v.coerceIn(0.0, 1.0).toFloat() * (size.height - 8f))
                 // 基准线（BASE_AFF = 0.30）
                 val by = y(Affect.BASE_AFF)
                 drawLine(grid, Offset(0f, by), Offset(size.width, by), strokeWidth = 1f)
                 var prev: Offset? = null
                 series.forEachIndexed { i, v ->
-                    val x = 2f + i * (size.width - 4f) / (series.size - 1)
+                    val x = if (series.size == 1) size.width - 4f else 2f + i * (size.width - 4f) / (series.size - 1)
                     val p = Offset(x, y(v))
-                    prev?.let { drawLine(line, it, p, strokeWidth = 3f) }
+                    prev?.let { drawLine(line, it, p, strokeWidth = 3f) } ?: drawCircle(line, radius = 4f, center = p)
                     prev = p
                 }
             }
+            Text("起点 $first · 当前 $last · $trend", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
+        if (showDiagnostics) {
+        TextButton(onClick = { diagnosticsExpanded = !diagnosticsExpanded }) {
+            Text(if (diagnosticsExpanded) "收起诊断详情  ▴" else "诊断详情  ▾")
+        }
+        if (diagnosticsExpanded) {
         val missTotal = (missing["total"] as? Number)?.toInt() ?: 0
         val missCount = (missing["missing"] as? Number)?.toInt() ?: 0
         Text(
@@ -140,13 +167,16 @@ internal fun AffectPanelContent(conv: Conversation) {
                 )
             }
         }
+        }
+        }
     }
 }
 
 /** 单个数值维度行：名称 + 档位标签 + 进度条 + 0-100 数值。 */
 @Composable
 private fun StatRow(label: String, tier: String, v: Any?, tag: String) {
-    val pct = if (label == "欲望") Affect.desirePct(v) else Affect.corruptPct(v)
+    val raw = (v as? Number)?.toDouble()?.takeIf { it.isFinite() }
+    val pct = raw?.let { if (label == "欲望") Affect.desirePct(it) else Affect.corruptPct(it) }
     Row(
         Modifier.fillMaxWidth().testTag(tag),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -154,15 +184,16 @@ private fun StatRow(label: String, tier: String, v: Any?, tag: String) {
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         Text(
-            tier,
+            if (pct == null) "未记录" else tier,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        LinearProgressIndicator(
+        if (pct != null) LinearProgressIndicator(
             progress = { (pct / 100f).coerceIn(0f, 1f) },
             modifier = Modifier.weight(1f).height(8.dp),
-        )
-        Text("$pct", style = MaterialTheme.typography.bodyMedium)
+        ) else Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Palette.Surface3))
+        Text(pct?.toString() ?: "未记录", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,10 +75,10 @@ fun ImageScreen(onBack: (() -> Unit)? = null) {
     val providers = remember(settings.providers) { ImageGen.listImageProviders(settings.providers) }
     val scope = rememberCoroutineScope()
 
-    var providerId by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf("") }
-    var size by remember { mutableStateOf(ImageGen.DEFAULT_SIZE) }
-    var prompt by remember { mutableStateOf("") }
+    var providerId by rememberSaveable { mutableStateOf("") }
+    var model by rememberSaveable { mutableStateOf("") }
+    var size by rememberSaveable { mutableStateOf(ImageGen.DEFAULT_SIZE) }
+    var prompt by rememberSaveable { mutableStateOf("") }
     // 从聊天「据此生图」跳过来时带一条提示词。生图页每次切 Tab 都会重新进组合，
     // 所以用一次性信箱（`ImageDraft`），取完即清。
     LaunchedEffect(Unit) {
@@ -120,6 +122,11 @@ fun ImageScreen(onBack: (() -> Unit)? = null) {
     val flux = ImageGen.isFluxTierModel(effective, provider)
     val imageModels = remember(provider) {
         provider?.models.orEmpty().filter { ModelCatalog.classifyModel(it, provider?.modelMeta) == "image" }
+    }
+    val missingInput = when {
+        provider == null -> "请先在设置 → 服务商添加生图服务商"
+        prompt.isBlank() -> "请先填写提示词"
+        else -> ImageGen.canGenerate(provider, model).exceptionOrNull()?.message
     }
 
     // 没有真实进度百分比，只能按耗时给阶段文案（对齐旧版 progressStage）
@@ -213,6 +220,7 @@ fun ImageScreen(onBack: (() -> Unit)? = null) {
                         text = { Text(p.name) },
                         onClick = {
                             providerId = p.id
+                            model = p.imageModel
                             providerMenu = false
                         },
                     )
@@ -296,7 +304,7 @@ fun ImageScreen(onBack: (() -> Unit)? = null) {
         }
         if (refs.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            Row {
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
                 refs.forEachIndexed { i, url ->
                     Box {
                         val bmp = rememberImageBitmap(url)
@@ -331,11 +339,14 @@ fun ImageScreen(onBack: (() -> Unit)? = null) {
         Spacer(Modifier.height(12.dp))
         Button(
             onClick = { generate() },
-            enabled = !busy,
+            enabled = !busy && missingInput == null,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("image-generate"),
         ) {
             Text(if (busy) "生成中…" else "生成")
+        }
+        if (!busy && missingInput != null) {
+            Text(missingInput, color = Palette.Fg2, style = MaterialTheme.typography.bodySmall)
         }
         if (busy) {
             Spacer(Modifier.height(8.dp))

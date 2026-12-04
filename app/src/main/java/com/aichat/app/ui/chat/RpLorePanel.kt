@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.aichat.app.domain.model.Conversation
 import com.aichat.app.plugins.js.JObj
 import com.aichat.app.plugins.js.Js
@@ -58,9 +59,10 @@ internal fun RpLoreContent(
     conv: Conversation,
     onSaveState: (JsonObject) -> Unit,
     onToast: (String) -> Unit,
+    maxContentHeight: Dp = 420.dp,
 ) {
     val st = remember(conv.rpState) { rpStateOfLore(conv) }
-    var text by remember(conv.rpState) { mutableStateOf((st["loreText"] as? String) ?: "") }
+    var text by androidx.compose.runtime.saveable.rememberSaveable(conv.id, conv.rpState) { mutableStateOf((st["loreText"] as? String) ?: "") }
     val frozen = RpLoreCore.firedOf(st).size
     val editedWhileFrozen = st["loreEditedWhileFrozen"] == true
     val original = (st["loreText"] as? String) ?: ""
@@ -83,7 +85,7 @@ internal fun RpLoreContent(
     }
 
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().heightIn(max = maxContentHeight).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(

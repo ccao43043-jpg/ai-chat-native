@@ -1,19 +1,13 @@
 package com.aichat.app.ui.common
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,11 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.text.AnnotatedString
@@ -41,9 +32,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aichat.app.ui.theme.BubbleTreatment
 import com.aichat.app.ui.theme.Palette
-import com.aichat.app.ui.theme.SpeakerSkin
 import com.aichat.app.ui.theme.Speakers
 
 /*
@@ -138,71 +127,32 @@ private fun SpeechCard(speaker: String, text: String, base: TextStyle) {
     val codeBg = MaterialTheme.colorScheme.surfaceVariant
     val linkColor = MaterialTheme.colorScheme.primary
     val spoken = remember(text, codeBg, linkColor) { quoted(text, codeBg, linkColor) }
-    val shape = speechShape(skin.treatment)
-
     Column(
-        Modifier
-            // 短台词收成真正的话语气泡，长台词自然在可用宽度内换行。
-            // 不再强制每句铺满整行：否则连续几个角色会变成一排横向面板，
-            // 读者先看到「卡片」再看到「台词」，反而丢掉对话节奏。
-            .widthIn(min = 152.dp, max = 560.dp)
-            .clip(shape)
-            .background(Palette.Surface.copy(alpha = solidity(skin.treatment)), shape)
-            .background(speechWash(skin), shape)
-            .border(1.dp, skin.color.copy(alpha = borderAlpha(skin.treatment)), shape)
-            .then(if (skin.treatment == BubbleTreatment.Rail) Modifier.drawBehind {
-                drawRect(skin.color.copy(alpha = 0.72f), size = Size(3.dp.toPx(), size.height))
+        Modifier.fillMaxWidth().widthIn(max = 720.dp)
+            .then(if (name.isNotEmpty()) Modifier.drawBehind {
+                drawLine(skin.color, Offset(1.dp.toPx(), 0f), Offset(1.dp.toPx(), size.height), 2.dp.toPx())
             } else Modifier)
-            .padding(
-                start = if (skin.treatment == BubbleTreatment.Rail) 16.dp else 14.dp,
-                end = 14.dp,
-                top = 11.dp,
-                bottom = 12.dp,
-            ),
+            .padding(start = if (name.isNotEmpty()) 12.dp else 0.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
     ) {
         if (name.isNotEmpty()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                SpeakerMark(name, skin)
                 Text(
                     name,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    letterSpacing = 0.55.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = skin.color.copy(alpha = 0.96f),
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
         }
         Text(
             spoken,
-            style = base.copy(fontSize = 16.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium),
+            style = base.copy(fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 28.sp),
             color = Palette.Fg,
-        )
-    }
-}
-
-/** 角色首字徽记：比纯文字名字更像「一个人」，也让同屏多角色更容易扫到。 */
-@Composable
-private fun SpeakerMark(name: String, skin: SpeakerSkin) {
-    val initial = name.firstOrNull()?.toString()?.uppercase().orEmpty()
-    Box(
-        Modifier
-            .size(23.dp)
-            .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(skin.color, skin.color.copy(alpha = 0.64f))))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            initial,
-            fontSize = 10.sp,
-            lineHeight = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF111114),
         )
     }
 }
@@ -234,8 +184,8 @@ private fun ActionLine(text: String, base: TextStyle) {
             style = base.copy(
                 fontFamily = FontFamily.Serif,
                 fontStyle = FontStyle.Italic,
-                fontSize = 14.sp,
-                lineHeight = 23.sp,
+                fontSize = 15.sp,
+                lineHeight = 25.sp,
                 letterSpacing = 0.16.sp,
             ),
             color = Palette.Fg2.copy(alpha = 0.88f),
@@ -244,7 +194,7 @@ private fun ActionLine(text: String, base: TextStyle) {
 }
 
 /**
- * 内心独白：角色色斜体 + 细虚线，先读到颜色，再读到括号。
+ * 内心独白：琥珀色斜体 + 细虚线，先与台词区分开，再读到括号。
  * 虚线是"不是正说话"的第二层提示，不会像另一颗气泡那样抢正文。
  */
 @Composable
@@ -254,7 +204,7 @@ private fun InnerLine(text: String, speaker: String, base: TextStyle) {
     val linkColor = MaterialTheme.colorScheme.primary
     val annotated = remember(text, skin.color, codeBg, linkColor) {
         buildAnnotatedString {
-            val mark = SpanStyle(color = skin.color.copy(alpha = 0.58f), fontStyle = FontStyle.Italic)
+            val mark = SpanStyle(color = Color(0xFFE4B96D), fontStyle = FontStyle.Italic)
             pushStyle(mark); append("（"); pop()
             append(toAnnotated(Markdown.inline(text), codeBg, linkColor))
             pushStyle(mark); append("）"); pop()
@@ -280,11 +230,11 @@ private fun InnerLine(text: String, speaker: String, base: TextStyle) {
             style = base.copy(
                 fontFamily = FontFamily.Serif,
                 fontStyle = FontStyle.Italic,
-                fontSize = 14.sp,
-                lineHeight = 23.sp,
+                fontSize = 15.sp,
+                lineHeight = 25.sp,
                 letterSpacing = 0.14.sp,
             ),
-            color = skin.color.copy(alpha = 0.88f),
+            color = Color(0xFFE4B96D),
         )
     }
 }
@@ -299,8 +249,8 @@ private fun NarrationLine(text: String, base: TextStyle) {
         annotated,
         style = base.copy(
             fontFamily = FontFamily.Serif,
-            fontSize = 15.sp,
-            lineHeight = 26.sp,
+            fontSize = 16.sp,
+            lineHeight = 27.sp,
             letterSpacing = 0.24.sp,
         ),
         color = Palette.Fg2.copy(alpha = 0.92f),
@@ -308,45 +258,7 @@ private fun NarrationLine(text: String, base: TextStyle) {
     )
 }
 
-/** 台词正文：行内 Markdown 照常生效；不在正文里重复补引号，卡片本身就是引号。 */
+/** 台词正文：行内 Markdown 照常生效。 */
 private fun quoted(text: String, codeBg: Color, linkColor: Color): AnnotatedString = buildAnnotatedString {
     append(toAnnotated(Markdown.inline(text), codeBg, linkColor))
-}
-
-/** 同一套卡片骨架，只允许极小的圆角差异；颜色才是角色之间的主要区分。 */
-private fun speechShape(t: BubbleTreatment): RoundedCornerShape = when (t) {
-    BubbleTreatment.Rail -> RoundedCornerShape(7.dp, 20.dp, 20.dp, 20.dp)
-    BubbleTreatment.Outline -> RoundedCornerShape(20.dp, 20.dp, 20.dp, 7.dp)
-    BubbleTreatment.Gradient -> RoundedCornerShape(20.dp)
-    BubbleTreatment.Quiet -> RoundedCornerShape(20.dp, 20.dp, 20.dp, 12.dp)
-}
-
-/** 卡片底色先铺一层稳定的深灰玻璃，再叠角色色，避免直接叠在黑底上显脏。 */
-private fun solidity(t: BubbleTreatment): Float = when (t) {
-    BubbleTreatment.Rail -> 0.88f
-    BubbleTreatment.Outline -> 0.58f
-    BubbleTreatment.Gradient -> 0.76f
-    BubbleTreatment.Quiet -> 0.82f
-}
-
-private fun speechWash(skin: SpeakerSkin): Brush = when (skin.treatment) {
-    BubbleTreatment.Rail -> Brush.horizontalGradient(
-        listOf(skin.color.copy(alpha = 0.24f), skin.color.copy(alpha = 0.075f)),
-    )
-    BubbleTreatment.Outline -> Brush.horizontalGradient(
-        listOf(skin.color.copy(alpha = 0.105f), skin.color.copy(alpha = 0.035f)),
-    )
-    BubbleTreatment.Gradient -> Brush.horizontalGradient(
-        listOf(skin.color.copy(alpha = 0.29f), skin.color.copy(alpha = 0.055f)),
-    )
-    BubbleTreatment.Quiet -> Brush.horizontalGradient(
-        listOf(skin.color.copy(alpha = 0.15f), skin.color.copy(alpha = 0.05f)),
-    )
-}
-
-private fun borderAlpha(t: BubbleTreatment): Float = when (t) {
-    BubbleTreatment.Rail -> 0.25f
-    BubbleTreatment.Outline -> 0.38f
-    BubbleTreatment.Gradient -> 0.22f
-    BubbleTreatment.Quiet -> 0.15f
 }

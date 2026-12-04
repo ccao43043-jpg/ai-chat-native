@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.aichat.app.data.repo.JsonDocStore
 import com.aichat.app.domain.model.AppSettings
 import com.aichat.app.domain.model.Conversation
@@ -69,6 +70,7 @@ internal fun RpMemoryPanelContent(
     store: JsonDocStore?,
     plugin: RpMemoryPlugin?,
     onToast: (String) -> Unit,
+    maxContentHeight: Dp = 420.dp,
 ) {
     val scope = rememberCoroutineScope()
     val key = remember(conv.id, conv.personaName) { RpMemoryOps.bucketKey(conv.id, conv.personaName) }
@@ -86,7 +88,7 @@ internal fun RpMemoryPanelContent(
         if (store?.save(next) == false) onToast("写入失败：存储不可写")
     }
 
-    Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxWidth().heightIn(max = maxContentHeight).verticalScroll(rememberScrollState())) {
         Text(
             "这些条目会按相关性拼进本轮提问；置顶的必进，停用的不参与。桶：$key",
             style = MaterialTheme.typography.bodySmall,

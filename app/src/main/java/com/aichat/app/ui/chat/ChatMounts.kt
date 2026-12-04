@@ -49,7 +49,7 @@ object ChatMounts {
 @Composable
 fun DefaultUsageChip(conv: Conversation?, settings: AppSettings) {
     if (conv == null || !settings.showTopCost) return
-    val us = conv.messages.mapNotNull { it.usage }
+    val us = remember(conv.messages) { conv.messages.mapNotNull { it.usage } }
     if (us.isEmpty()) return
     val inT = us.sumOf { it.prompt ?: 0 }; val outT = us.sumOf { it.completion ?: 0 }; val hit = us.sumOf { it.hit ?: 0 }
 
@@ -80,7 +80,7 @@ fun DefaultUsageChip(conv: Conversation?, settings: AppSettings) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.testTag("usage-chip")) {
-            Text(if (hasCost) money(totals.cost) else compact(inT + outT), fontSize = 12.sp)
+            Text(if (hasCost) money(totals.cost) else "${compact(inT + outT)} Token", fontSize = 12.sp)
         }
         DropdownMenu(open, { open = false }) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {

@@ -147,10 +147,8 @@ fun MessageItem(
                     com.aichat.app.ui.theme.Radii.BubbleTail.dp, com.aichat.app.ui.theme.Radii.Bubble.dp,
                 )
                 if (m.content.isNotEmpty()) Surface(
-                    // 旧版 .msg.user .bubble：16/16/4/16 的「尖角朝下」，实心紫 + 一层紫色投影
                     color = com.aichat.app.ui.theme.Palette.UserBubble,
                     shape = userShape,
-                    shadowElevation = 2.dp,
                     // 大屏限宽：平板/折叠屏展开态下气泡能拉到 600dp 以上，
                     // 一行六十多个汉字，眼睛找不到下一行的起点。手机上不触发。
                     modifier = Modifier.widthIn(max = BubbleMax).clip(userShape)
@@ -160,31 +158,26 @@ fun MessageItem(
                 ) {
                     Text(
                         m.content, style = MaterialTheme.typography.bodyLarge,
-                        color = androidx.compose.ui.graphics.Color.White,
+                        color = Palette.Fg,
                         lineHeight = 24.sp,
                         modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp),
                     )
                 }
             }
-            // 用户消息的操作栏同样横向滑动：宽度够照旧右对齐，超出就从左起可滑
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                Row(Modifier.horizontalScroll(rememberScrollState())) { ActionBar(m, view, copy, actions) }
-            }
+            ActionBar(m, view, copy, actions)
         }
         return
     }
     Column(Modifier.fillMaxWidth().testTag(if (streaming) "msg-streaming" else if (view.dim) "msg-dim" else "msg-assistant"),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         view.label?.let { StateLabel(it) }
+        val dialogue = remember(m.content) { Dialogue.isDialogue(m.content) }
         Row(Modifier.alpha(alpha)) {
-            // 旧版 .bot-avatar：28dp 渐变圆 + 2px 半透明紫描边，贴着消息左上角
-            androidx.compose.foundation.layout.Box(
-                Modifier.padding(top = 2.dp).size(24.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(com.aichat.app.ui.theme.Palette.Grad)
-                    .border(1.dp, com.aichat.app.ui.theme.Palette.AccentSoft, androidx.compose.foundation.shape.CircleShape),
-            )
-            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+            if (dialogue) {
+                Box(Modifier.padding(top = 2.dp).size(24.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape).background(Palette.Grad))
+                androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (view.headName != null || badges.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -193,13 +186,6 @@ fun MessageItem(
                 }
                 if (!m.reasoning.isNullOrEmpty()) Reasoning(m.reasoning, streaming && m.content.isEmpty())
                 Images(m.images, onImage)
-                val botShape = RoundedCornerShape(
-                    com.aichat.app.ui.theme.Radii.Bubble.dp, com.aichat.app.ui.theme.Radii.Bubble.dp,
-                    com.aichat.app.ui.theme.Radii.Bubble.dp, com.aichat.app.ui.theme.Radii.BubbleTail.dp,
-                )
-                // 是否按 RP 对话分层渲染。流式期间内容在变，每块都要重判 ——
-                // 判定是 O(n) 的几次正则扫描，相对逐帧 Markdown 解析不算开销。
-                val dialogue = remember(m.content) { Dialogue.isDialogue(m.content) }
                 if (m.content.isNotEmpty()) {
                     if (dialogue) {
                         // 对话消息不套通用助手气泡：每个角色卡片就是消息内部的分组单位。
@@ -212,19 +198,10 @@ fun MessageItem(
                                 else DialogueBody(m.content, view.speaker, onCopy = onToast)
                             }
                         }
-                    } else Surface(
-                        // 普通助手消息保留旧版 .bot-body：16/16/16/4 的反向尖角，半透明底 + 一条细边
-                        color = com.aichat.app.ui.theme.Palette.AssistantBubble,
-                        shape = botShape,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, com.aichat.app.ui.theme.Palette.Line),
-                        modifier = Modifier.widthIn(max = BubbleMax).clip(botShape).testTag("msg-assistant-body"),
-                    ) {
-                        SelectionContainer {
-                            androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                                // 流式中逐字揭示；已落定的消息直接整块渲染（无动画开销）
-                                if (streaming) MarkdownReveal(m.content, onCopy = onToast)
-                                else MarkdownText(m.content, onCopy = onToast)
-                            }
+                    } else SelectionContainer {
+                        Box(Modifier.widthIn(max = BubbleMax).testTag("msg-assistant-body")) {
+                            if (streaming) MarkdownReveal(m.content, onCopy = onToast)
+                            else MarkdownText(m.content, onCopy = onToast)
                         }
                     }
                 }
@@ -297,19 +274,12 @@ fun MessageItem(
                 listOfNotNull(u.prompt?.let { "入 $it" }, u.completion?.let { "出 $it" }, u.hit?.takeIf { it > 0 }?.let { "命中 $it" })
                     .takeIf { it.isNotEmpty() }?.joinToString(" · ")
             }).joinToString("  ")
-            // 操作栏 + 用量文字整行横向滑动：Row 放进 scroll 之后子项按自身宽度量（不受父宽限制），
-            // 于是按钮永远保持原尺寸，不会因为用量数字变长被压成 0 宽；放不下的部分滑一下就能看到。
-            Row(
-                Modifier.fillMaxWidth().padding(start = 32.dp).horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Column(Modifier.padding(start = if (dialogue) 32.dp else 0.dp)) {
                 ActionBar(m, view, copy, actions)
                 if (info.isNotEmpty()) Text(
                     info,
                     style = MaterialTheme.typography.labelSmall,
-                    color = com.aichat.app.ui.theme.Palette.Fg3,
-                    maxLines = 1,
-                    modifier = Modifier.padding(start = 8.dp),
+                    color = Palette.Fg3,
                 )
             }
         }
@@ -325,8 +295,8 @@ private fun StateLabel(text: String) = Text(text, style = MaterialTheme.typograp
 fun toneColors(tone: String): Pair<androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color> {
     val cs = MaterialTheme.colorScheme
     val fg = when (tone) {
-        "ok" -> androidx.compose.ui.graphics.Color(0xFF16A34A)
-        "warn" -> androidx.compose.ui.graphics.Color(0xFFC27803)
+        "ok" -> com.aichat.app.ui.theme.Palette.Ok
+        "warn" -> cs.tertiary
         "bad" -> cs.error
         else -> cs.primary
     }
@@ -365,37 +335,52 @@ fun BadgeChip(b: Badge, onClick: () -> Unit, prefix: String = "") {
  */
 @Composable
 private fun ActionBar(m: Message, v: MessageView, copy: () -> Unit, a: MessageActions) {
-    val n = Versions.count(m); val k = Versions.index(m)
+    val n = Versions.count(m)
+    val isUser = m.role == Role.USER
+    val canEdit = !v.busy && a.onEdit != null
+    val canContinue = !v.busy && !v.dim && a.onContinue != null
+    val hasShare = m.content.isNotEmpty() && (a.onShareCard != null || a.onShareScene != null)
     var more by remember(m.id) { mutableStateOf(false) }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    Column(
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
         modifier = Modifier.testTag("actions-${m.role.name.lowercase()}"),
     ) {
-        if (n > 1 && a.onVersion != null) VersionPill(k, n, v.dim, a)
-        if (!v.busy && !v.dim) {
-            a.onContinue?.let { ActionPill("继续生成", "continue", it) }
-            a.onRegenerate?.let { ActionPill(if (v.isLast) "重新生成" else "从头重生成", "regen", it) }
-        }
-        if (m.content.isNotEmpty()) ActionIconPainter(painterResource(R.drawable.ic_content_copy), "复制", "copy", copy)
-        if (!v.busy) a.onEdit?.let { ActionIcon(Icons.Filled.Create, "编辑", "edit", it) }
-        if (a.onShareCard != null || a.onShareScene != null || (!v.busy && a.onDelete != null)) {
-            Box {
-                ActionIcon(Icons.Filled.MoreVert, "更多操作", "more") { more = true }
-                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                    if (m.content.isNotEmpty()) {
-                        a.onShareCard?.let {
-                            DropdownMenuItem(text = { Text("分享台词卡") }, modifier = Modifier.testTag("share-card"),
+        if (n > 1 && a.onVersion != null) VersionPill(Versions.index(m), n, v.dim, a)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            if (m.content.isNotEmpty()) ActionIconPainter(painterResource(R.drawable.ic_content_copy), "复制", "copy", copy)
+            if (!v.busy && !v.dim) {
+                a.onRegenerate?.let { ActionPill(if (v.isLast) "重新生成" else "从头重生成", "regen", it) }
+            }
+            if (isUser && !v.busy) a.onEdit?.let { ActionIcon(Icons.Filled.Create, "编辑", "edit", it) }
+            if (hasShare || (!v.busy && a.onDelete != null) || canContinue || (!isUser && canEdit)) {
+                Box {
+                    ActionIcon(Icons.Filled.MoreVert, "更多操作", "more") { more = true }
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        if (canContinue) a.onContinue?.let {
+                            DropdownMenuItem(text = { Text("继续生成") }, modifier = Modifier.testTag("continue"),
                                 onClick = { more = false; it() })
                         }
-                        a.onShareScene?.let {
-                            DropdownMenuItem(text = { Text("分享场景图") }, modifier = Modifier.testTag("share-scene"),
+                        if (!isUser && canEdit) a.onEdit?.let {
+                            DropdownMenuItem(text = { Text("编辑") }, modifier = Modifier.testTag("edit"),
                                 onClick = { more = false; it() })
                         }
-                    }
-                    if (!v.busy) a.onDelete?.let {
-                        DropdownMenuItem(text = { Text("删除", color = Palette.Danger) },
-                            modifier = Modifier.testTag("delete"), onClick = { more = false; it() })
+                        if (hasShare) {
+                            a.onShareCard?.let {
+                                DropdownMenuItem(text = { Text("分享台词卡") }, modifier = Modifier.testTag("share-card"),
+                                    onClick = { more = false; it() })
+                            }
+                            a.onShareScene?.let {
+                                DropdownMenuItem(text = { Text("分享场景图") }, modifier = Modifier.testTag("share-scene"),
+                                    onClick = { more = false; it() })
+                            }
+                        }
+                        if (!v.busy) a.onDelete?.let {
+                            DropdownMenuItem(text = { Text("删除", color = Palette.Danger) },
+                                modifier = Modifier.testTag("delete"), onClick = { more = false; it() })
+                        }
                     }
                 }
             }
@@ -448,20 +433,12 @@ private fun VersionPill(k: Int, n: Int, dim: Boolean, a: MessageActions) {
     }
 }
 
-/**
- * 文字胶囊：只在真正高频、且需要文字说明的动作上用（继续生成 / 重新生成）。
- *
- * 胶囊本体仍是 28dp 高（视觉不变），外面套一层 40dp 高的透明命中区。
- * 外层 Box 没有背景、没有涟漪，所以扩出来的 6dp 上下是完全看不见的。
- *
- * 只能用 heightIn 限制高度：写成 size(40.dp) 会把宽度也锁成 40dp，
- * 「重新生成」这类四五个字的标签（≈66–78dp）会被裁成一个半字。
- */
+// 触控热区随文字撑宽，长标签也有足够空间。
 @Composable
 private fun ActionPill(label: String, tag: String, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     Box(
-        Modifier.heightIn(min = 40.dp).pressScale(press)
+        Modifier.heightIn(min = 48.dp).pressScale(press)
             .clickable(interactionSource = press, indication = null, onClickLabel = label, onClick = onClick)
             .testTag(tag),
         contentAlignment = Alignment.Center,
@@ -469,27 +446,20 @@ private fun ActionPill(label: String, tag: String, onClick: () -> Unit) {
         Surface(
             color = Palette.Surface2,
             shape = RoundedCornerShape(999.dp),
-            modifier = Modifier.height(28.dp),
+            modifier = Modifier.heightIn(min = 28.dp),
         ) {
             Box(Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                Text(label, fontSize = 11.5.sp, color = Palette.Fg2, maxLines = 1)
+                Text(label, fontSize = 14.sp, color = Palette.Fg2)
             }
         }
     }
 }
 
-/**
- * 图标按钮：复制 / 编辑 / 更多。
- *
- * 命中区 30dp → 40dp。`indication = null` 且没有背景色，所以扩出来的 10dp
- * 是纯透明的，图标仍是 16dp 居中 —— 视觉零变化，只是手指终于点得中了。
- * 30dp 时三个按钮挤在一行、间距 2dp，想点「复制」很容易点到「编辑」。
- */
 @Composable
 private fun ActionIcon(icon: ImageVector, desc: String, tag: String, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     Box(
-        Modifier.size(40.dp).clip(RoundedCornerShape(Radii.Sm.dp)).pressScale(press)
+        Modifier.size(48.dp).clip(RoundedCornerShape(Radii.Sm.dp)).pressScale(press)
             .clickable(interactionSource = press, indication = null, onClick = onClick).testTag(tag),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, desc, Modifier.size(16.dp), tint = Palette.Fg3) }
@@ -499,7 +469,7 @@ private fun ActionIcon(icon: ImageVector, desc: String, tag: String, onClick: ()
 private fun ActionIconPainter(painter: Painter, desc: String, tag: String, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     Box(
-        Modifier.size(40.dp).clip(RoundedCornerShape(Radii.Sm.dp)).pressScale(press)
+        Modifier.size(48.dp).clip(RoundedCornerShape(Radii.Sm.dp)).pressScale(press)
             .clickable(interactionSource = press, indication = null, onClick = onClick).testTag(tag),
         contentAlignment = Alignment.Center,
     ) { Image(painter, desc, Modifier.size(15.dp), colorFilter = ColorFilter.tint(Palette.Fg3)) }

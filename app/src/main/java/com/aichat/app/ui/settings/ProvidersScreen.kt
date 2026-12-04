@@ -68,6 +68,11 @@ fun ProvidersScreen(onBack: () -> Unit, toast: (String) -> Unit) {
         return
     }
     SettingsPageScaffold("服务商", onBack, actions = { TextButton(onClick = { adding = true }, Modifier.testTag("provider-add")) { Text("添加") } }) {
+        if (s.providers.isEmpty()) Text(
+            "还没有服务商。点右上角「添加」开始配置。",
+            color = Palette.Fg2,
+            modifier = Modifier.padding(16.dp),
+        )
         s.providers.forEach { p ->
             ProviderRow(
                 p.name,
@@ -339,7 +344,7 @@ private fun ProviderRow(name: String, sub: String, tag: String, onClick: () -> U
             }
             Column(Modifier.weight(1f)) {
                 Text(name, fontSize = 14.sp, color = Palette.Fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(sub, fontSize = 11.sp, color = Palette.Fg3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, fontSize = 12.sp, color = Palette.Fg3, maxLines = 2)
             }
         }
     }

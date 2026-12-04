@@ -208,7 +208,7 @@ private fun WorldEditorDialog(world: World, onDismiss: () -> Unit, onSave: (Worl
                             },
                             color = Palette.Accent,
                             shape = RoundedCornerShape(12.dp),
-                        ) { Text("拆分填入", color = androidx.compose.ui.graphics.Color.White, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) }
+                        ) { Text("拆分填入", color = Palette.OnAccent, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) }
                         if (pasteHint.isNotEmpty()) Text(pasteHint, color = Palette.Fg3, fontSize = 12.sp)
                     }
                     RpState.BLOCK_DEFS.filter { it["layer"] == "L1" }.forEach { def ->
@@ -246,7 +246,7 @@ private fun WorldEditorDialog(world: World, onDismiss: () -> Unit, onSave: (Worl
                             shape = RoundedCornerShape(12.dp),
                             color = if (name.isNotBlank()) Palette.Accent else Palette.Surface3,
                         ) {
-                            Text("保存", color = androidx.compose.ui.graphics.Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                            Text("保存", color = if (name.isNotBlank()) Palette.OnAccent else Palette.Fg2, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                         }
                     }
                 }
@@ -308,7 +308,7 @@ private fun WorldRow(world: World, onClick: () -> Unit, onLongClick: () -> Unit,
             }
             if (onStart != null) {
                 Surface(onClick = onStart, color = Palette.Accent, shape = RoundedCornerShape(12.dp)) {
-                    Text("开聊", color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    Text("开聊", color = Palette.OnAccent, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                 }
             }
         }
