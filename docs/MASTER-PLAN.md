@@ -1,7 +1,7 @@
 # 统一路线图（Master Plan）
 
-> **状态：活跃，唯一执行优先级与当前状态来源。** 核对日期 **2026-11-29**。
-> 基线：main @ `091a180` = [v1.9.3 测试版](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.3)（versionCode 193，pre-release；角色数值插件）。上一发布基线 [v1.9.2](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.2) `1988996`（2026-11-29，UI 改造）。评估证据见 [ASSESS-2026-11-28.md](ASSESS-2026-11-28.md)。
+> **状态：活跃，唯一执行优先级与当前状态来源。** 核对日期 **2026-12-04**。
+> 基线：main @ `c6c9b3a` = [v1.9.4 测试版](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.4)（versionCode 194，pre-release；Gemini 3.8 Flash 缓存门槛与价目 + 采样参数）。上一发布基线 [v1.9.3](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.3) `091a180`（2026-11-29，角色数值插件）。评估证据见 [ASSESS-2026-11-28.md](ASSESS-2026-11-28.md)。
 > **历史重建说明**：本仓库 git 历史于 2026-11-24 以 v1.8.1 发布提交为初始提交重建（`e5a9646`）。旧文档引用的 SHA（`5e4502a` / `29a349f` / `2e7794d` 等）不在当前本地历史中；旧提交在 GitHub 远端仍可按固定 SHA 查阅（孤儿历史），各版本发布事实以 [GitHub Releases](https://github.com/ccao43043-jpg/ai-chat-native/releases) 为准。
 > 证据：各版 Release notes、PR #120–#127 状态、CI run 记录，以及本轮源码抽查（B2 接线、`recall.unified` 默认值、lint 配置、`ChatController`/`JsConvLog` 行数）。
 
@@ -87,6 +87,7 @@
 | **v1.9.1（2026-11-27）** | 世界书正则/整词 256 项 LRU 编译缓存；知识库 MMR 3-gram 预计算；图片缓存按 `maxDim` 分键 + 图片专用 OkHttp（连接 15s/读取 30s，不携带认证头）+ 缩放后 bitmap 回收；CI 工作流收窄为 `contents: read` + 失败日志 artifact。单测 723/104 suite、instrumented 16/0（CI tracked 实跑；发布说明的 18 含当时未跟踪的 DialogueShotTest 2 例，未入库不受 CI 保护）、`1.9.0→1.9.1` 覆盖安装验证 | PR #127，[Release notes](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.1) |
 | **v1.9.2 测试版（2026-11-29，pre-release）** | 聊天页菜单精简（导出本对话/RP 面板/数据与备份，extraMenu 保留）；RP 六面板+本对话插件合并为 RpHubDialog Tab 面板；**主角形象独立栏**（BLOCK_IDS/BLOCK_DEFS/STATIC_DEFS 全链路，空块零输出不破坏 golden，世界模板可携带）；状态面板各栏默认折叠；`unitTests.returnDefaultValues=false`（双变体各 725/0 审计）；新增 SecretStore 真实 KeyVault 专项 androidTest；文档基线回写（ASSESS-2026-11-28 等）。JVM 733 @Test、instrumented 23 例（16 tracked + 5 SecretStore + 2 未跟踪）；R8 + 固定证书验签 + 模拟器安装冷启动（logcat 0 FATAL）；**真机未验** | 本轮 5 提交（`4779d43`/`d124613`/`b32e876`/`1988996` 前的 release 与 docs 提交），[Release notes](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.2) |
 | **v1.9.3 测试版（2026-11-29，pre-release）** | 角色数值插件：好感/心情原校准数学不变，新增**欲望/堕落值**（模型 `<state>` 报 d/f 0-100 绝对值、缺省沿用、无衰减）+ **心情自由描述**（≤12 字、报了就用没报沿用，词表/向量退居兜底）；显示口径统一 0-100；协议文本四维化；徽章 `心情·档·欲N 堕N`；数值 Tab 进度条行；修复无数据心情 "null"。JVM 755 @Test（+AffectDimsTest 9 例）全绿；R8+固定证书验签+模拟器安装冷启动（logcat 0 FATAL）；**真机未验** | `26a5935`，[Release notes](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.3) |
+| **v1.9.4 测试版（2026-12-04，pre-release）** | 缓存成本优化：`GCache.minCacheTokens` 补 Gemini 3.x/4.x → 4096 分支（3.8 Flash 此前按 1024 判定，1024–4095 前缀的显式断点被跳过），诊断文案改为按真实模型门槛；`BUILTIN_PRICES`/`cost-core.js` 补 `gemini-3.8-flash`（hit 0.075 / miss 0.75 / out 3.75，2026-12-31 前入门价）；新增可选 `top_p` / `frequency_penalty` 设置（留空不下发、请求体逐字节不变）；同步 `gcache.js` 与 `costCore.jsonl`。**未照外部文档改**：RP 层序 L1→L3→L2、世界书冻结到锚点、动态状态在 user 末尾、summaryTiming 默认不参与（偏差记录见 [plugins/cache-tuning-1.9.4.md](plugins/cache-tuning-1.9.4.md)）。JVM 753 @Test 全绿（新增 GcacheModelThresholdTest / Gemini38FlashPriceTest / RpCachePrefixStabilityTest / SamplingParamsTest）；Node 540 tests / 536 pass（4 个基线既有失败）；R8+固定证书验签+aapt2 版本核对；**真机未验（无 adb 设备）** | `62992f1`/`c6c9b3a`，[Release notes](https://github.com/ccao43043-jpg/ai-chat-native/releases/tag/v1.9.4) |
 | 下一版本 | 未指定 | 不做版本预测；从 §2 存量里选了再定 |
 
 ## 4. 验收口径
