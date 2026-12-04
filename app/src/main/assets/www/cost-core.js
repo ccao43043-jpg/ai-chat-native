@@ -37,6 +37,9 @@
     'qwen-plus-character': qp(0.8, 2, 'qwen-plus-character,character'),
     'qwen-long': qp(0.5, 2, 'qwen-long'),
     'gemini-2.5-flash-lite': { hit: 0.025, miss: 0.10, out: 0.40, match: 'gemini-2.5-flash-lite,flash-lite', peak: false, builtin: true },
+    // Gemini 3.8 Flash：OpenRouter 现价 miss $0.75 / hit $0.075（90% 折扣）/ out $3.75；
+    // 2026-12-31 前的入门价，2027-01-01 起回到 $1.50/$0.15/$7.50（届时需更新此表）。
+    'gemini-3.8-flash': { hit: 0.075, miss: 0.75, out: 3.75, match: 'gemini-3.8-flash,google/gemini-3.8-flash', peak: false, builtin: true },
   };
 
   /** 用量页可编辑默认（含未知模型兜底 default） */

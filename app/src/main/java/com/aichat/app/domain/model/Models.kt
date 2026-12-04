@@ -70,6 +70,8 @@ data class AppSettings(
     val recentPersonas: List<String> = emptyList(),   // app.js 199
     val autoCharMode: String = "auto",                // auto | ask | off
     val autoCharV084: Boolean = false,                // v0.8.4 一次性迁移标记
+    val topP: Double? = null,                         // top_p；null/空 = 不下发
+    val frequencyPenalty: Double? = null,             // frequency_penalty；null/空 = 不下发
     val extras: JsonObject = EmptyJson,
 )
 

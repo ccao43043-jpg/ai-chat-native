@@ -138,8 +138,12 @@ object GCache {
 
     // ───────── CachePolicyEngine ─────────
     fun minCacheTokens(model: Any?): Int {
-        val m = Js.str(Js.or(model, ""))
+        val m = Js.str(Js.or(model, "")).lowercase()
         if (Js.test(Js.re("pro", "i"), m)) return 4096
+        // Gemini 3.x / 4.x 一律 4096：Google AI Studio 侧隐式门槛为 4,096（3.8 Flash / 3.6 Flash / 3.1 Pro），
+        // 3.x Flash-Lite 的显式门槛同为 4,096。Vertex 通道的 6,144 仅适用隐式缓存，且本 app 不走该通道。
+        // 顺序刻意放在 flash-lite 之前：gemini-3.5-flash-lite 得 4096，gemini-2.x-flash-lite 仍走 2048。
+        if (Js.test(Js.re("gemini-[34]"), m)) return 4096
         if (Js.test(Js.re("flash[-_]?lite|lite", "i"), m)) return 2048
         return 1024
     }
@@ -469,7 +473,11 @@ object GCache {
         if (ch("session_id")) issues += "session_id 不稳定"
         if (h.isNotEmpty() && !h.last()["session_id"].truthy()) issues += "未发送 session_id，OpenRouter 只能在命中后才 sticky"
         for (i in 1 until h.size) if (h[i]["t"].d() - h[i - 1]["t"].d() > 5 * 60 * 1000) { issues += "请求间隔超过 5 分钟，隐式缓存可能已过期（sticky 会话 10 分钟失效）"; break }
-        if (h.isNotEmpty() && h.last()["tokens"].d() < 1024) issues += "固定前缀较短（约 " + Js.str(h.last()["tokens"]) + " Token），低于 Gemini 缓存门槛，命中率低属正常"
+        if (h.isNotEmpty()) {
+            val last = h.last()
+            val need = minCacheTokens(last["model"])
+            if (last["tokens"].d() < need) issues += "固定前缀较短（约 " + Js.str(last["tokens"]) + " Token），低于 " + Js.str(last["model"]) + " 的缓存门槛 " + need + " Token，命中率低属正常"
+        }
         if (h.isNotEmpty()) { val last = h.last(); flashLitePrefixNote(last["model"], last["tokens"])?.let { issues += it } }
         val ha = stat["hitAttr"]
         if (ha.truthy() && ha["text"].truthy()) issues += ha["text"]

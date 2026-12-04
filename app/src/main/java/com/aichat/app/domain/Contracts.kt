@@ -112,6 +112,9 @@ data class ChatOptions(
     val orMiniMax: Boolean = false,
     /** opts.routePrices：Router.chooseUpstream 的候选上游价目（endpointRoutePrices 的输出，元素原样 JsonObject） */
     val routePrices: List<JsonObject> = emptyList(),
+    /** 采样参数：null = 不下发（请求体与旧版逐字节一致）；top_p 0–1、frequency_penalty -2–2 */
+    val topP: Double? = null,
+    val frequencyPenalty: Double? = null,
 )
 
 /** 发给模型的消息（由 PluginRegistry 组装；srcId = 来源 Message.id，插件内部用） */

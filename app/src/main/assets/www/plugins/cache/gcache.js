@@ -159,10 +159,14 @@
   const PromptBuilder = { RP_ANCHOR, LAYERS, analyzeLayers, layersFromSegments, hash, staticHash, STATIC_PROMPT_VERSION };
 
   // ───────────────────────── CachePolicyEngine：隐式优先 ─────────────────────────
-  /** Gemini 显式缓存最小前缀（Token，保守取值）：Pro 4096 / Flash-Lite 2048 / Flash 等 1024 */
+  /** Gemini 显式缓存最小前缀（Token）：Pro 4096 / Gemini 3.x-4.x 4096 / Flash-Lite 2048 / Flash 等 1024 */
   function minCacheTokens(model) {
-    const m = String(model || '');
+    const m = String(model || '').toLowerCase();
     if (/pro/i.test(m)) return 4096;
+    // Gemini 3.x / 4.x 一律 4096：Google AI Studio 侧隐式门槛为 4,096（3.8 Flash / 3.6 Flash / 3.1 Pro），
+    // 3.x Flash-Lite 的显式门槛同为 4,096。Vertex 通道的 6,144 仅适用隐式缓存，且本 app 不走该通道。
+    // 顺序刻意放在 flash-lite 之前：gemini-3.5-flash-lite 得 4096，gemini-2.x-flash-lite 仍走 2048。
+    if (/gemini-[34]/.test(m)) return 4096;
     if (/flash[-_]?lite|lite/i.test(m)) return 2048;
     return 1024;
   }
@@ -524,7 +528,11 @@
     if (ch('session_id')) issues.push('session_id 不稳定');
     if (h.length && !h[h.length - 1].session_id) issues.push('未发送 session_id，OpenRouter 只能在命中后才 sticky');
     for (let i = 1; i < h.length; i++) if (h[i].t - h[i - 1].t > 5 * 60 * 1000) { issues.push('请求间隔超过 5 分钟，隐式缓存可能已过期（sticky 会话 10 分钟失效）'); break; }
-    if (h.length && h[h.length - 1].tokens < 1024) issues.push('固定前缀较短（约 ' + h[h.length - 1].tokens + ' Token），低于 Gemini 缓存门槛，命中率低属正常');
+    if (h.length) {
+      const last = h[h.length - 1];
+      const need = minCacheTokens(last.model);
+      if (last.tokens < need) issues.push('固定前缀较短（约 ' + last.tokens + ' Token），低于 ' + last.model + ' 的缓存门槛 ' + need + ' Token，命中率低属正常');
+    }
     if (h.length) {
       const last = h[h.length - 1];
       const fl = flashLitePrefixNote(last.model, last.tokens);
@@ -726,7 +734,7 @@
     return !!(conv && analyzeLayers(conv.systemPrompt || '').layered);
   }
 
-  const api = { ID, DEFAULTS, STATIC_PROMPT_VERSION, isGeminiModel, resolveCacheAdapter, cacheAdapterActive, cacheAdapterFull, isOpenRouterGemini, applyToRequest, usageInfo, usageText, firstDiff, hash, lcpLen, lcpRatio, attributeCacheHit, PromptBuilder, CachePolicyEngine, MemoryManager, ProviderAdapters, OpenRouterAdapter, diagnose, rollingRate, PRICE, estimateCost, isRpConv, HybridWindow, normalizeDates, KeepAlive, expectedHit };
+  const api = { ID, DEFAULTS, STATIC_PROMPT_VERSION, isGeminiModel, resolveCacheAdapter, cacheAdapterActive, cacheAdapterFull, isOpenRouterGemini, applyToRequest, usageInfo, usageText, firstDiff, hash, lcpLen, lcpRatio, attributeCacheHit, PromptBuilder, CachePolicyEngine, MemoryManager, ProviderAdapters, OpenRouterAdapter, diagnose, rollingRate, PRICE, estimateCost, isRpConv, HybridWindow, normalizeDates, KeepAlive, expectedHit, minCacheTokens, adaptiveMinTokens };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   root.GeminiCache = api;
 
@@ -917,7 +925,7 @@
         if (s.hitAttr && s.hitAttr.text) L.push('命中归因：' + e(s.hitAttr.text));
         if (s.lastLcp != null) L.push('本轮 LCP 占比（expected）：' + Math.round(s.lastLcp * 1000) / 10 + '%');
         if (s.decision) L.push('本轮缓存决策：' + e(s.decision));
-        L.push('固定前缀长度：约 ' + s.prefixLen + ' 字符（Gemini 显式缓存通常需 ≥1024~4096 Token）　前缀变化次数：' + s.prefixChanges);
+        L.push('固定前缀长度：约 ' + s.prefixLen + ' 字符（Gemini 显式缓存门槛按模型：Pro / Gemini 3.x-4.x 4096，Flash-Lite 2048，其余 1024 Token）　前缀变化次数：' + s.prefixChanges);
         const mem = reg.convData(conv, ID).memory;
         if (mem && mem.L0 && mem.L0.length) L.push('L0 核心条目：' + mem.L0.length + (s.l0Missing ? '　⚠️ 本轮请求缺失 ' + s.l0Missing + ' 条（可能被误压缩或设定已修改）' : '　✅ 全部保留'));
         if (s.lastDiff) L.push('最近一次前缀变化位置 #' + s.lastDiff.pos + '：<br>之前：…' + e(s.lastDiff.before) + '…<br>之后：…' + e(s.lastDiff.after) + '…<br>提示：时间、随机内容或频繁修改的块会破坏前缀，建议放到【当前状态】【当前场景】等动态层（尾部）。');

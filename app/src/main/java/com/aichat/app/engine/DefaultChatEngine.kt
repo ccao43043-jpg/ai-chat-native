@@ -193,6 +193,7 @@ class DefaultChatEngine(
                 ?.let { Js.parseFloat(Js.str(it)).takeIf { d -> !d.isNaN() } } ?: settings.temperature
             return RequestContext(c, provider, requestModel, sys, msgs,
                 ChatOptions(stream = settings.stream, temperature = temp, maxTokens = ProviderRules.resolveMaxTokens(provider, requestModel, settings.maxTokens),
+                    topP = settings.topP, frequencyPenalty = settings.frequencyPenalty,
                     convId = c.id,
                     // 思考等级按「模型」记（settings.extras.thinkingLevels）；没设过才回落到旧版写在对话里的值
                     thinkingLevel = ProviderRules.resolveLevel(settings.extras, c.providerId, requestModel, Js.str(c.extras["thinkingLevel"]))

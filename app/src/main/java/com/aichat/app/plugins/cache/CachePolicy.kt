@@ -77,7 +77,11 @@ object CachePolicy {
     const val MODE_AUTO = "auto"
     const val MODE_OFF = "off"
 
-    /** 低于这个前缀长度，服务端不会建缓存条目（Gemini 1024 / OpenAI 1024 / Anthropic 1024） */
+    /**
+     * 声明性提示值，仅写进 CachePlan 供展示/日志；全仓没有逻辑用它做门槛判定。
+     * 真正的门槛由 GCache.minCacheTokens(model) 按模型算（Pro / Gemini 3.x-4.x 4096、Flash-Lite 2048、其余 1024）。
+     * 保留 1024 是为了不改变既有 CachePlan 序列化输出（golden/日志口径）。
+     */
     const val MIN_CACHE_TOKENS = 1024
 
     /** 观测型路线的建议 TTL：服务端隐式缓存的存活窗口一般是分钟级 */

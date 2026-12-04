@@ -139,16 +139,19 @@ object SettingsCodec : Codec<AppSettings> {
     private val recentTemplates = Fields.strList("recentTemplates"); private val recentWorlds = Fields.strList("recentWorlds"); private val recentPersonas = Fields.strList("recentPersonas")
     /** 缺省按 JS 语义：autoCharMode 缺失时 v0.8.4 迁移会设为 auto；这里解码缺失为 ""，由 SettingsMigrator 处理 */
     private val autoCharMode = Fields.str("autoCharMode", ""); private val autoCharV084 = Fields.bool("autoCharV084", false)
+    private val topP = Fields.blankableDouble("topP"); private val frequencyPenalty = Fields.blankableDouble("frequencyPenalty")
     override fun decode(o: JsonObject): AppSettings { val r = Reader(o)
         return AppSettings(r.read(providers), r.read(systemPrompt), r.read(stream), r.read(temperature), r.read(maxTokens), r.read(imageSize), r.read(imageGenProviderId),
             r.read(imageGenModel), r.read(lastProviderId), r.read(lastModel), r.read(settingsVersion), r.read(searchOn), r.read(search), r.read(plugins), r.read(showTopCost),
-            r.read(removedPresets), r.read(removedPersonas), r.read(removedTemplates), r.read(recentTemplates), r.read(recentWorlds), r.read(recentPersonas), r.read(autoCharMode), r.read(autoCharV084), r.extras()) }
+            r.read(removedPresets), r.read(removedPersonas), r.read(removedTemplates), r.read(recentTemplates), r.read(recentWorlds), r.read(recentPersonas), r.read(autoCharMode), r.read(autoCharV084),
+            r.read(topP), r.read(frequencyPenalty), r.extras()) }
     override fun encode(e: AppSettings): JsonObject = Writer(e.extras).apply {
         put(providers, e.providers); put(systemPrompt, e.systemPrompt); put(stream, e.stream); put(temperature, e.temperature); put(maxTokens, e.maxTokens)
         put(imageSize, e.imageSize); put(imageGenProviderId, e.imageGenProviderId); put(imageGenModel, e.imageGenModel); put(lastProviderId, e.lastProviderId)
         put(lastModel, e.lastModel); put(settingsVersion, e.settingsVersion); put(searchOn, e.searchOn); put(search, e.search); put(plugins, e.plugins)
         put(showTopCost, e.showTopCost); put(removedPresets, e.removedPresets); put(removedPersonas, e.removedPersonas)
-        put(removedTemplates, e.removedTemplates); put(recentTemplates, e.recentTemplates); put(recentWorlds, e.recentWorlds); put(recentPersonas, e.recentPersonas); put(autoCharMode, e.autoCharMode); put(autoCharV084, e.autoCharV084) }.build()
+        put(removedTemplates, e.removedTemplates); put(recentTemplates, e.recentTemplates); put(recentWorlds, e.recentWorlds); put(recentPersonas, e.recentPersonas); put(autoCharMode, e.autoCharMode); put(autoCharV084, e.autoCharV084)
+        put(topP, e.topP); put(frequencyPenalty, e.frequencyPenalty) }.build()
     fun default(): AppSettings = AppSettings(providers = emptyList())
 }
 

@@ -189,3 +189,33 @@ class GcacheAdaptiveGateTest {
         assertEquals(1024.0, GCache.adaptiveMinTokens("gemini-2.5-flash", stats(4, 0.1)), 0.0)
     }
 }
+
+/**
+ * Gemini 3.x / 4.x 的门槛是 4096（官方隐式缓存口径），不能被 flash-lite 的 2048 分支抢先命中。
+ * 2.x 系列保持原档位，避免误伤既有行为。
+ */
+class GcacheModelThresholdTest {
+
+    @Test
+    fun gemini38FlashIs4096() {
+        assertEquals(4096, GCache.minCacheTokens("gemini-3.8-flash"))
+        assertEquals(4096, GCache.minCacheTokens("google/gemini-3.8-flash"))
+        assertEquals(4096, GCache.adaptiveMinTokens("google/gemini-3.8-flash", null).toInt())
+    }
+
+    @Test
+    fun gemini3xFlashLiteStill4096() {
+        // 3.x 的 flash-lite 先命中 gemini-[34] 分支（官方 3.x 显式缓存门槛 4096），不能落回 2048
+        assertEquals(4096, GCache.minCacheTokens("gemini-3.5-flash-lite"))
+    }
+
+    @Test
+    fun gemini2xKeepsOldTiers() {
+        assertEquals(1024, GCache.minCacheTokens("gemini-2.5-flash"))
+        assertEquals(2048, GCache.minCacheTokens("gemini-2.0-flash-lite"))
+        assertEquals(4096, GCache.minCacheTokens("gemini-2.5-pro"))
+        // 非 Gemini 与未知模型仍走 1024 兜底
+        assertEquals(1024, GCache.minCacheTokens("deepseek-chat"))
+        assertEquals(1024, GCache.minCacheTokens(null))
+    }
+}

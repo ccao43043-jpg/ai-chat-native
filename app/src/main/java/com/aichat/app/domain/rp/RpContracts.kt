@@ -11,7 +11,7 @@ import kotlinx.serialization.json.JsonObject
 
 /** www/rpcache.js + rp-plugin.js + rpmemory.js（DeepSeek / 千问 RP 缓存优化器 V3，L1–L6 分层） */
 interface RpCachePlugin : ChatPlugin   // id = "rpcache"
-/** www/plugins/cache/gcache.js（Gemini 显式缓存；最小前缀 Pro 4096 / Flash-Lite 2048 / 其他 1024 Token） */
+/** www/plugins/cache/gcache.js（Gemini 显式缓存；最小前缀 Pro 4096 / Gemini 3.x-4.x 4096 / Flash-Lite 2048 / 其他 1024 Token） */
 interface GCachePlugin : ChatPlugin    // id = "gcache"
 /** www/plugins/cache/mmcache.js（MiniMax；MIN_TOKENS / STICKY_SEC / session_id = sessionIdFor(convId,'mmcache')） */
 interface MmCachePlugin : ChatPlugin   // id = "mmcache"

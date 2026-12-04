@@ -79,6 +79,8 @@ object OpenAiCompat {
         ProviderRules.thinkingPatch(provider, model, opts.thinkingLevel)?.forEach { (k, v) -> body[k] = v }
         if (stream && ProviderRules.streamUsageEnabled(provider)) body["stream_options"] = buildJsonObject { put("include_usage", true) }
         if (temp != null) body["temperature"] = Js.number(temp)
+        opts.topP?.takeIf { !it.isNaN() }?.let { body["top_p"] = Js.number(it) }
+        opts.frequencyPenalty?.takeIf { !it.isNaN() }?.let { body["frequency_penalty"] = Js.number(it) }
         if (opts.maxTokens != null && opts.maxTokens != 0) body["max_tokens"] = JsonPrimitive(opts.maxTokens)
         if (opts.jsonMode && ProviderRules.jsonModeSupported(provider)) body["response_format"] = buildJsonObject { put("type", "json_object") }
 

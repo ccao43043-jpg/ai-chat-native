@@ -255,6 +255,18 @@ fun parseMaxTokens(s: String): Result<Int?> {
     val v = t.toIntOrNull() ?: return Result.failure(IllegalArgumentException("最大输出需为整数"))
     return if (v > 0) Result.success(v) else Result.failure(IllegalArgumentException("最大输出需大于 0"))
 }
+/** 解析 top_p：空 = 未设，否则 0–1 */
+fun parseTopP(s: String): Result<Double?> {
+    val t = s.trim(); if (t.isEmpty()) return Result.success(null)
+    val v = t.toDoubleOrNull() ?: return Result.failure(IllegalArgumentException("top_p 需为数字"))
+    return if (v in 0.0..1.0) Result.success(v) else Result.failure(IllegalArgumentException("top_p 范围 0–1"))
+}
+/** 解析 frequency_penalty：空 = 未设，否则 -2–2 */
+fun parseFrequencyPenalty(s: String): Result<Double?> {
+    val t = s.trim(); if (t.isEmpty()) return Result.success(null)
+    val v = t.toDoubleOrNull() ?: return Result.failure(IllegalArgumentException("重复惩罚需为数字"))
+    return if (v in -2.0..2.0) Result.success(v) else Result.failure(IllegalArgumentException("重复惩罚范围 -2–2"))
+}
 
 @Composable
 private fun GeneralSettings(onBack: () -> Unit, toast: (String) -> Unit) {
@@ -264,13 +276,16 @@ private fun GeneralSettings(onBack: () -> Unit, toast: (String) -> Unit) {
     var sys by rememberSaveable { mutableStateOf(s.systemPrompt) }
     var temp by rememberSaveable { mutableStateOf(s.temperature?.toString().orEmpty()) }
     var maxT by rememberSaveable { mutableStateOf(s.maxTokens?.toString().orEmpty()) }
+    var topP by rememberSaveable { mutableStateOf(s.topP?.toString().orEmpty()) }
+    var freq by rememberSaveable { mutableStateOf(s.frequencyPenalty?.toString().orEmpty()) }
     var stream by rememberSaveable { mutableStateOf(s.stream) }
     val save = {
         val t = parseTemperature(temp); val m = parseMaxTokens(maxT)
-        val err = t.exceptionOrNull() ?: m.exceptionOrNull()
+        val p = parseTopP(topP); val f = parseFrequencyPenalty(freq)
+        val err = t.exceptionOrNull() ?: m.exceptionOrNull() ?: p.exceptionOrNull() ?: f.exceptionOrNull()
         if (err != null) toast(err.message ?: "输入有误")
         else scope.launch {
-            deps.settings.update { it.copy(systemPrompt = sys, temperature = t.getOrNull(), maxTokens = m.getOrNull(), stream = stream) }
+            deps.settings.update { it.copy(systemPrompt = sys, temperature = t.getOrNull(), maxTokens = m.getOrNull(), topP = p.getOrNull(), frequencyPenalty = f.getOrNull(), stream = stream) }
             toast("已保存")
         }
     }
@@ -281,6 +296,10 @@ private fun GeneralSettings(onBack: () -> Unit, toast: (String) -> Unit) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
             com.aichat.app.ui.common.SoftField(maxT, { maxT = it }, label = { Text("最大输出 tokens（留空 = 自动）") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+            com.aichat.app.ui.common.SoftField(topP, { topP = it }, label = { Text("top_p（留空 = 服务商默认，0–1）") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+            com.aichat.app.ui.common.SoftField(freq, { freq = it }, label = { Text("重复惩罚 frequency_penalty（留空 = 服务商默认，-2–2）") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("流式输出", modifier = Modifier.weight(1f)); Switch(stream, { stream = it })
             }

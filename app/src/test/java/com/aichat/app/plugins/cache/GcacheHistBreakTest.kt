@@ -20,7 +20,8 @@ import org.junit.Test
  */
 class GcacheHistBreakTest {
 
-    private val sys = "【RP 规则】保持人物一致性，不替玩家做决定。\n".repeat(200)
+    // 3.8 Flash 的门槛自 v1.9.4 起是 4096（原 1024），这里把 system 堆到 ~5200 Token 保证断点仍成立。
+    private val sys = "【RP 规则】保持人物一致性，不替玩家做决定。\n".repeat(400)
     private val line = "历史里的一段很长的正文，用来把前缀堆到门槛之上。".repeat(120)
 
     private fun msg(role: String, text: String) = jobj("role" to role, "content" to text)

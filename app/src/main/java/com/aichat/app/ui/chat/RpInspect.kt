@@ -203,6 +203,12 @@ internal fun RpInspectContent(
                     NumField("摘要触发", trigger, Modifier.weight(1f)) { trigger = it }
                     NumField("章节上限", cap, Modifier.weight(1f)) { cap = it }
                 }
+                Text(
+                    "「摘要触发」是实际生效的开关：未到该 Token 数不会摘要（另受 min_new_turns / min_interval_turns 限制）。" +
+                        "summary.mode=adaptive 时才改用自适应时机。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
 
                 // 摘要省钱档：旁路调用（摘要/合并）单走一个便宜模型，主对话不受影响。
                 // 账单反解：B 段 7 条零缓存旁路 = $0.0505，占 36.2%，换 GLM 系几乎归零。

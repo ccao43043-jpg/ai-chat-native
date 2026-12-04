@@ -14,6 +14,8 @@ AI Chat 从 v0.3.0 起提供一个 **内置插件框架**：插件可以在请�
 | `docs/plugins/gemini-rp-cache-spec-v1.md` | Gemini RP 缓存算法规格 v1.0（gcache 以此为准） |
 | `docs/plugins/gemini-hybrid5.md` | Hybrid-5：严格固定前缀 + Zip 迟滞窗口（20–40 轮，冻结摘要）与 rpcache 冲突策略 |
 | `docs/plugins/deepseek-rp-cache-design-v1.md` | RP 插件的设计文档（当前版本，以此为准） |
+| `docs/plugins/cache-tuning-1.9.4.md` | v1.9.4 缓存调优记录：模型门槛表、Gemini 3.8 Flash 价目、与提案的偏差 |
+| `docs/plugins/rp-anti-ai-flavor-v1.md` | RP 去「AI 味」模板 v1：L1 块文案 + 采样参数建议（复制即用） |
 | `docs/plugins/deepseek-rp-cache-design-v0.md` | 早期设计文档（仅供参考） |
 
 ---

@@ -9,7 +9,7 @@
 - Gemini 2.5+ 默认开启隐式缓存（前缀逐字节一致即命中，TTL 约 3–5 分钟），不需要任何额外写入成本。
 - 显式 `cache_control` 断点有写入成本，只在「确认支持 且 收益 > 成本」时启用。
 - 策略 `mode`：`auto`（默认，推荐）/ `off` / `prefix` / `history`。
-  - `auto`：固定前缀估算 Token ≥ 门槛（Flash 系 1024，Pro 系 4096），且与上一轮 `static_hash` 相同（证明会被复用）时才打显式断点；否则只走隐式缓存。
+  - `auto`：固定前缀估算 Token ≥ 门槛（旧 JS 口径：Flash 系 1024，Pro 系 4096；**现行 Kotlin 实现按模型**：Pro / Gemini 3.x-4.x 4096、Flash-Lite 2048、其余 1024，见 [cache-tuning-1.9.4.md](cache-tuning-1.9.4.md)），且与上一轮 `static_hash` 相同（证明会被复用）时才打显式断点；否则只走隐式缓存。
   - **绝不为了凑门槛填充无意义文本。**
 - OpenRouter 对 Gemini 只使用最后一个断点：打断点前清除其他插件加的断点。
 
