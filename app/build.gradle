@@ -31,8 +31,8 @@ android {
         applicationId 'com.aichat.app'   // 不可改：覆盖安装
         minSdk 24
         targetSdk 34
-        versionCode 195                  // 原生 v1.9.5 测试版：墨绿 UI 改版 + Gemini 3.8 Flash 缓存门槛/价目 + 采样参数
-        versionName '1.9.5'
+        versionCode 196
+        versionName '1.9.6'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 

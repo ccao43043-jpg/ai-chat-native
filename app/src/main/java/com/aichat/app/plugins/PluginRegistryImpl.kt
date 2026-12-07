@@ -69,6 +69,7 @@ class PluginRegistryImpl(
     override fun isActive(id: String, settings: AppSettings, conv: Conversation?): Boolean {
         val p = get(id)
         if (p == null || !isGloballyEnabled(id, settings)) return false
+        if (conv != null && safe(p, "canActivate") { p.canActivate(conv, settings) } != true) return false
         val cs = convPluginState(conv, id)
         val en = (cs?.get("enabled") as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
         if (p.perConversation) {
@@ -253,7 +254,7 @@ class PluginRegistryImpl(
     companion object {
         const val ERR_MAX = 50
         /** 固定注册顺序（Contracts.kt 注释 + index.html 脚本顺序） */
-        val ORDER = listOf("knowledge", "rpcache", "rpmemory", "usage", "gcache", "mmcache", "affect", "cachemeter")
+        val ORDER = listOf("knowledge", "deepseek-rp-style", "rpcache", "rpmemory", "usage", "gcache", "mmcache", "affect", "cachemeter")
 
         /**
          * 默认组装：按 ORDER 注册已实现的插件。
@@ -266,10 +267,12 @@ class PluginRegistryImpl(
             knowledge: ((PluginHost) -> ChatPlugin)? = null,
             memory: ((PluginHost) -> ChatPlugin)? = null,
             rpcache: ((PluginHost) -> ChatPlugin)? = null,
+            templates: () -> List<com.aichat.app.domain.model.PromptTemplate> = { emptyList() },
         ): PluginRegistryImpl {
             val reg = PluginRegistryImpl(clock)
             val impls: MutableMap<String, (PluginHost) -> ChatPlugin> = LinkedHashMap()
             if (knowledge != null) impls["knowledge"] = knowledge
+            impls["deepseek-rp-style"] = { _ -> com.aichat.app.plugins.rp.DeepSeekRpStylePlugin(templates) }
             // rpcache：只有对话真的填过 RP 块时才自动生效（autoActive），普通对话请求逐字节不变
             // 传了 rpcache 就用带 ask 的版本（能生成章节摘要）；否则只做裁剪
             impls["rpcache"] = rpcache ?: { h -> com.aichat.app.plugins.rp.RpCachePlugin(h) }

@@ -10,6 +10,10 @@ import com.aichat.app.net.DefaultProviderClient
 import com.aichat.app.net.Js
 import com.aichat.app.net.ProviderMigration
 import com.aichat.app.net.TinySseServer
+import com.aichat.app.plugins.PluginRegistryImpl
+import com.aichat.app.plugins.rp.DeepSeekRpStylePlugin
+import com.aichat.app.plugins.rp.RpState
+import com.aichat.app.ui.settings.PluginToggles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -22,6 +26,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.*
@@ -98,6 +104,46 @@ class ChatEngineTest {
         server.handlers += ok()
         DefaultChatEngine(g.chats, g.settings, client, Plugins()).send(conv.id, "hi", emptyList()).toList()
         assertTrue(server.requests.poll(1, TimeUnit.SECONDS)!!.body.contains("\"session_id\""))
+    }
+
+    @Test fun deepSeekRpStyleFollowsTheActualConversationRequest() = runBlocking {
+        val marker = DeepSeekRpStylePlugin.STYLE_PROMPT.lineSequence().first()
+        val base = "用角色设定的口吻回答。"
+        val rpState = Json.parseToJsonElement("""{"blocks":[{"id":"character","content":"看守灯塔的纪川"}]}""").jsonObject
+        val pluginId = "deepseek-rp-style"
+        val variants = listOf("deepseek" to "deepseek-chat", "openrouter" to "deepseek/deepseek-r1:free")
+        for ((preset, model) in variants) {
+            val conv = setup(preset).copy(model = model, systemPrompt = base, rpState = rpState)
+            g.chats.save(conv)
+            val engine = DefaultChatEngine(g.chats, g.settings, client, PluginRegistryImpl.createDefault())
+            suspend fun capture(expected: Int, send: suspend () -> Unit) {
+                server.handlers += ok()
+                withTimeout(10_000) { send() }
+                val wire = server.requests.poll(1, TimeUnit.SECONDS)!!.body
+                assertEquals(wire, expected, Regex(Regex.escape(marker)).findAll(wire).count())
+                assertTrue(wire, base in wire)
+                assertEquals(base, g.chats.load(conv.id)!!.systemPrompt)
+            }
+            capture(1) { engine.send(conv.id, "入夜了。", emptyList()).toList() }
+            val saved = g.chats.load(conv.id)!!
+            val baseline = saved.rpState["baseHash"]
+            assertEquals(JsonPrimitive(RpState.syncBase(RpState.newState(), base)["baseHash"] as String), baseline)
+            capture(1) { engine.regenerate(conv.id, saved.messages.last().id).toList() }
+            val regenerated = g.chats.load(conv.id)!!
+            capture(1) { engine.continueGeneration(conv.id, regenerated.messages.last().id).toList() }
+            val continued = g.chats.load(conv.id)!!
+            // Continuation can have its own base prompt. The following ordinary turns must share a baseline.
+            capture(1) { engine.send(conv.id, "风停了。", emptyList()).toList() }
+            val current = g.chats.load(conv.id)!!
+            assertEquals(baseline, current.rpState["baseHash"])
+            assertTrue(continued.messages.none { marker in it.content })
+            g.chats.save(current.copy(model = "other-model", extras = PluginToggles.withConvEnabled(current.extras, pluginId, true)))
+            capture(0) { engine.send(conv.id, "那现在呢？", emptyList()).toList() }
+            val switched = g.chats.load(conv.id)!!
+            g.chats.save(switched.copy(model = model, extras = PluginToggles.withConvEnabled(switched.extras, pluginId, false)))
+            capture(0) { engine.send(conv.id, "打开门。", emptyList()).toList() }
+            assertEquals(baseline, g.chats.load(conv.id)!!.rpState["baseHash"])
+        }
     }
 
     @Test fun errorIsWrittenToAssistantAndSaved() = runBlocking {

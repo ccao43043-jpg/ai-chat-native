@@ -127,7 +127,7 @@ class RpCachePlugin @Suppress("UNUSED_PARAMETER") constructor(
         val st0 = RpState.normalizeState(Js.fromJson(ctx.conv.rpState))
         if (!shouldEngage(st0)) return ctx
 
-        val st = RpState.syncBase(st0, base)
+        val st = RpState.syncBase(st0, DeepSeekRpStylePlugin.originalSystemPrompt(ctx))
         val idx = ctx.messages.indexOfLast { it.role == Role.USER }
         if (idx < 0) return ctx
 

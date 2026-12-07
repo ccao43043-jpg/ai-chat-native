@@ -210,6 +210,8 @@ interface ChatPlugin {
     val name: String
     val defaultEnabled: Boolean
     val perConversation: Boolean
+    /** A hard requirement that a per-conversation override cannot bypass. */
+    fun canActivate(conv: Conversation, settings: AppSettings): Boolean = true
     fun autoActive(conv: Conversation, settings: AppSettings): Boolean = false
     /**
      * 全局开着、但**本会话**没运行的原因（一句话，给人看）。

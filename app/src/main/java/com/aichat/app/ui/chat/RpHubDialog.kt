@@ -259,11 +259,12 @@ internal fun ConvPluginsContent(
         Text("这些开关只影响当前对话。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (perConv.isEmpty()) Text("没有可按对话开关的插件")
         perConv.forEach { plugin ->
-            val active = conv?.let { PluginToggles.convEnabled(it.extras, plugin.id) } ?: (conv != null && isActiveOf(plugin))
+            val eligible = conv != null && PluginToggles.enabled(settings, plugin) && plugin.canActivate(conv, settings)
+            val active = eligible && isActiveOf(plugin)
             Surface(color = Palette.Surface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(plugin.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(active, { onSetConversationPlugin(plugin.id, it) }, enabled = conv != null)
+                    Switch(active, { onSetConversationPlugin(plugin.id, it) }, enabled = eligible)
                 }
             }
         }

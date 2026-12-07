@@ -87,6 +87,7 @@ class AppGraph(app: Application) {
      * 注意：engine 构造时捕获的是引用本身，构造之后再给 [plugins] 赋新对象**不会**传进引擎。
      */
     var plugins: PluginRegistry = PluginRegistryImpl.createDefault(
+        templates = { data.library.templates.value },
         knowledge = { host ->
             // JS 的面板用模块级 selectedWorldId；原生暂无面板 → 用「世界列表第一个」兜底（knowledge-plugin.js pickWorld）
             com.aichat.app.plugins.knowledge.KnowledgePlugin(host, knowledge) {
