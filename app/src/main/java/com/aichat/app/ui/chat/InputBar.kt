@@ -198,11 +198,11 @@ fun InputBar(
                                 )
                             }
                             tools.onPrompts?.let { open ->
-                                DropdownMenuItem(text = { Text("提示词") }, modifier = Modifier.testTag("prompts-open"),
+                                DropdownMenuItem(text = { Text("插入常用语") }, modifier = Modifier.testTag("prompts-open"),
                                     onClick = { attachMenu = false; open() })
                             }
                             tools.onTemplates?.let { open ->
-                                DropdownMenuItem(text = { Text("模板") }, modifier = Modifier.testTag("templates-open"),
+                                DropdownMenuItem(text = { Text("切换对话指令") }, modifier = Modifier.testTag("templates-open"),
                                     onClick = { attachMenu = false; open() })
                             }
                         }

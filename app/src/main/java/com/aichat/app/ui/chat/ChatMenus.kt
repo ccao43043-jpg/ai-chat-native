@@ -44,6 +44,8 @@ internal fun MenuEntry(label: String, onClick: () -> Unit) {
  *
  * [extraMenu] 动态项原样保留：插件错误条目的文案「插件错误（N）」由 ChatScreen 拼装，
  * 被 PluginErrorsUiTest 锁定，不能改格式。
+ *
+ * [headerContent] 是顶栏下沉下来的状态区（用量 / 插件徽标）；为空时不渲染任何段落。
  */
 @Composable
 internal fun ChatOverflowMenu(
@@ -54,8 +56,18 @@ internal fun ChatOverflowMenu(
     onExport: () -> Unit,
     onRpHub: () -> Unit,
     onBackup: () -> Unit,
+    // 可选状态区：用量 / 插件顶栏徽标（含动作）。为空时不渲染，菜单里不留空段。
+    headerContent: (@Composable () -> Unit)? = null,
 ) {
     DropdownMenu(expanded, onDismiss) {
+        if (headerContent != null) {
+            MenuSection("状态")
+            headerContent()
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                color = Palette.Line,
+            )
+        }
         MenuSection("对话")
         if (conv != null) MenuEntry("导出本对话", onExport)
         HorizontalDivider(

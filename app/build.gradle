@@ -31,8 +31,8 @@ android {
         applicationId 'com.aichat.app'   // 不可改：覆盖安装
         minSdk 24
         targetSdk 34
-        versionCode 196
-        versionName '1.9.6'
+        versionCode 197
+        versionName '1.9.7'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 

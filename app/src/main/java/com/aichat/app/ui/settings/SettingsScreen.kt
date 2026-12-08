@@ -187,7 +187,7 @@ private fun SettingsMain(onBack: () -> Unit, open: (SettingsDestination) -> Unit
                 title = primary?.name ?: "还没有服务商",
                 subtitle = if (primary == null) "添加一个服务商就能开始对话" else
                     "已填 Key $keys 个 · 模型 ${primary.models.firstOrNull() ?: "未选"}",
-                status = "数据只在本机 · 不需要账号",
+                status = "聊天记录保存在本机 · 不需要账号",
                 onClick = { open(SettingsDestination.Providers) },
                 icon = Icons.Filled.AccountCircle,
             )
@@ -212,9 +212,9 @@ private fun SettingsMain(onBack: () -> Unit, open: (SettingsDestination) -> Unit
             }
 
             SettingsGroup("内容") {
-                SettingsTileRow(Icons.Filled.Create, "提示词库", "常用文字，一键插入输入框",
+                SettingsTileRow(Icons.Filled.Create, "常用语", "插入到当前输入框的草稿",
                     tag = "row-prompts") { open(SettingsDestination.Prompts) }
-                SettingsTileRow(Icons.AutoMirrored.Filled.List, "提示词模板", "切换本对话的系统提示词",
+                SettingsTileRow(Icons.AutoMirrored.Filled.List, "对话指令", "切换本对话的指令（系统提示词）",
                     tag = "row-templates") { open(SettingsDestination.Templates) }
                 SettingsTileRow(Icons.Filled.Place, "世界模板", "可复用的世界观 / 角色卡 / 规则",
                     value = "${worlds.size} 个", tag = "row-worlds") {
@@ -235,7 +235,7 @@ private fun SettingsMain(onBack: () -> Unit, open: (SettingsDestination) -> Unit
 
             Spacer(Modifier.height(Space.group))
             Text(
-                "版本 ${BuildConfig.VERSION_NAME} · 数据只存在这台设备上",
+                "版本 ${BuildConfig.VERSION_NAME} · 聊天记录保存在本机",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = Space.tight, vertical = Space.titleGap),

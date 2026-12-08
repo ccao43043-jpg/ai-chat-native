@@ -82,6 +82,7 @@ import com.aichat.app.domain.model.Message
 import com.aichat.app.domain.model.Role
 import com.aichat.app.ui.common.Dialogue
 import com.aichat.app.ui.common.DialogueBody
+import com.aichat.app.ui.common.DialogueContext
 import com.aichat.app.ui.common.DialogueReveal
 import com.aichat.app.ui.common.MarkdownReveal
 import com.aichat.app.ui.common.MarkdownText
@@ -119,6 +120,12 @@ data class MessageView(
      * 「先喝一口。我听着。」而不带「名字：」前缀，没有它就全是无名台词。
      */
     val speaker: String? = null,
+    /**
+     * 本条消息是否处在 RP（角色扮演）上下文里：消息带了人格快照、会话有 persona，
+     * 或显式指定了世界（`rpState.worldRef`）。false 时按旧行为走宽松分层，
+     * 普通 Markdown 对话不会被误判成 RP。
+     */
+    val rpMode: Boolean = false,
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -171,7 +178,10 @@ fun MessageItem(
     Column(Modifier.fillMaxWidth().testTag(if (streaming) "msg-streaming" else if (view.dim) "msg-dim" else "msg-assistant"),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         view.label?.let { StateLabel(it) }
-        val dialogue = remember(m.content) { Dialogue.isDialogue(m.content) }
+        val dialogueContext = remember(view.rpMode, view.speaker) {
+            DialogueContext(rpMode = view.rpMode, defaultSpeaker = view.speaker)
+        }
+        val dialogue = remember(m.content, view.rpMode, view.speaker) { Dialogue.isDialogue(m.content, dialogueContext) }
         Row(Modifier.alpha(alpha)) {
             if (dialogue) {
                 Box(Modifier.padding(top = 2.dp).size(24.dp)
@@ -194,8 +204,8 @@ fun MessageItem(
                             androidx.compose.foundation.layout.Box(
                                 Modifier.widthIn(max = BubbleMax).testTag("msg-assistant-body").padding(top = 1.dp),
                             ) {
-                                if (streaming) DialogueReveal(m.content, view.speaker, onCopy = onToast)
-                                else DialogueBody(m.content, view.speaker, onCopy = onToast)
+                                if (streaming) DialogueReveal(m.content, view.speaker, onCopy = onToast, rpMode = view.rpMode)
+                                else DialogueBody(m.content, view.speaker, onCopy = onToast, rpMode = view.rpMode)
                             }
                         }
                     } else SelectionContainer {
@@ -389,11 +399,11 @@ private fun ActionBar(m: Message, v: MessageView, copy: () -> Unit, a: MessageAc
 }
 
 /**
- * 版本胶囊 ‹ 1/3 ›：三段各自可点，tag 不变（ver-prev / ver-label / ver-next）。
+ * 版本胶囊 ‹ 第 k/n 版 ›：三段各自可点，tag 不变（ver-prev / ver-label / ver-next）。
  *
- * 两处可达性修正：
- * 1. 高度 26dp → 32dp，‹ › 的左右内边距 8/4 → 9/7。原来单个箭头的命中区约 20×20dp，
- *    而它紧挨着「1/2」（点开是版本菜单）——点错就跳到别的版本去了。
+ * 可达性：
+ * 1. 三段各自撑满 [pillMinTarget] 宽高（48dp），‹ › 命中区不再挤在「k/n」旁边——
+ *    原来 20×20dp 的箭头紧挨着版本菜单，点错就直接跳版本。
  * 2. ‹ › 是纯文本字形，读屏念作「小于号」「大于号」，完全听不懂。
  *    现在给 contentDescription + Role.Button，念「上一个版本，按钮」。
  *
@@ -405,30 +415,30 @@ private fun VersionPill(k: Int, n: Int, dim: Boolean, a: MessageActions) {
     Surface(
         color = Palette.Surface2,
         shape = RoundedCornerShape(999.dp),
-        modifier = Modifier.height(32.dp).alpha(if (dim) 0.55f else 1f).testTag(if (dim) "ver-frozen" else "ver-sw"),
+        modifier = Modifier.height(pillMinTarget).alpha(if (dim) 0.55f else 1f).testTag(if (dim) "ver-frozen" else "ver-sw"),
     ) {
         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.fillMaxHeight()
+                Modifier.fillMaxHeight().widthIn(min = pillMinTarget)
                     .clickable(enabled = k > 0, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "上一个版本") { a.onVersion?.invoke(k - 1) }
                     .semantics { contentDescription = "上一个版本" }
-                    .padding(horizontal = 7.dp).testTag("ver-prev"),
+                    .testTag("ver-prev"),
                 contentAlignment = Alignment.Center,
-            ) { Text("‹", fontSize = 14.sp, color = if (k > 0) Palette.Fg2 else Palette.Disabled) }
+            ) { Text("‹", fontSize = 18.sp, color = if (k > 0) Palette.Fg2 else Palette.Disabled) }
             Box(
-                Modifier.fillMaxHeight()
+                Modifier.fillMaxHeight().widthIn(min = pillMinTarget)
                     .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "选择版本") { a.onVersionMenu?.invoke() }
                     .semantics { contentDescription = "第 ${k + 1} 版，共 $n 版" }
-                    .padding(horizontal = 3.dp).testTag("ver-label"),
+                    .padding(horizontal = 2.dp).testTag("ver-label"),
                 contentAlignment = Alignment.Center,
-            ) { Text("${k + 1}/$n", fontSize = 11.sp, color = Palette.AccentText) }
+            ) { Text("第 ${k + 1}/$n 版", fontSize = 12.sp, color = Palette.AccentText, maxLines = 1) }
             Box(
-                Modifier.fillMaxHeight()
+                Modifier.fillMaxHeight().widthIn(min = pillMinTarget)
                     .clickable(enabled = k < n - 1, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "下一个版本") { a.onVersion?.invoke(k + 1) }
                     .semantics { contentDescription = "下一个版本" }
-                    .padding(horizontal = 7.dp).testTag("ver-next"),
+                    .testTag("ver-next"),
                 contentAlignment = Alignment.Center,
-            ) { Text("›", fontSize = 14.sp, color = if (k < n - 1) Palette.Fg2 else Palette.Disabled) }
+            ) { Text("›", fontSize = 18.sp, color = if (k < n - 1) Palette.Fg2 else Palette.Disabled) }
         }
     }
 }
@@ -477,6 +487,9 @@ private fun ActionIconPainter(painter: Painter, desc: String, tag: String, onCli
 
 /** 气泡在大屏上的宽度上限（约 40 个汉字），手机上不触发 */
 private val BubbleMax = 640.dp
+
+/** 版本胶囊三段（‹ / 第 k/n 版 / ›）各自的最小命中区，满足 48dp 触控标准 */
+private val pillMinTarget = 48.dp
 
 private val SmallPad = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
 

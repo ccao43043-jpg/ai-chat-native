@@ -80,6 +80,12 @@ fun ProvidersScreen(onBack: () -> Unit, toast: (String) -> Unit) {
                 "provider-${p.id}",
             ) { isNew = false; editing = p }
         }
+        Text(
+            "发送消息时，相关对话内容会传给所选服务商",
+            color = Palette.Fg3,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(16.dp),
+        )
     }
     if (adding) AlertDialog(onDismissRequest = { adding = false }, title = { Text("添加服务商") }, text = {
         Column {

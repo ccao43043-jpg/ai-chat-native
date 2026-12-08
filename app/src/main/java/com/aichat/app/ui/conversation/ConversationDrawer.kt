@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -21,9 +22,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Create
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -53,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,12 +88,14 @@ data class DrawerSummary(
 )
 
 /**
- * 对话抽屉，按 Kimi 的形态重排：
- *   新建 → 功能（设置 / 插件 / 生图 / 助手 / 世界 / 模板 / 用量 / 余额）→ 「历史会话」+ 搜索 → 对话列表
+ * 对话抽屉：
+ *   新建 → 搜索 → 历史会话（独立滚动）→ 固定底部导航
+ *   （创作组 / 插件 / 用量 / 余额 / 设置）
  *
- * **整块放在一个 LazyColumn 里**：往上滑时功能区和对话列表一起滚走（之前是列表单独滚、
- * 上下两块钉死，滑动感觉很别扭）。
- * 测试依赖的 tag：drawer / drawer-new / drawer-personas / drawer-settings / conv-<id> / rename-field。
+ * 历史列表单独滚动、底部导航固定，长历史也不会把设置和功能入口顶出屏幕；
+ * 助手 / 世界 / 模板 / 生图收进默认折叠的「创作与资料」，窄屏也能看到第一条会话。
+ * 测试依赖的 tag：drawer / drawer-new / drawer-search / drawer-creative /
+ * drawer-personas / drawer-settings / conv-<id> / rename-field。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -111,6 +120,9 @@ fun ConversationDrawer(
     var renaming by remember { mutableStateOf<ConversationMeta?>(null) }
     var deleting by remember { mutableStateOf<ConversationMeta?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
+    // 创作与资料（助手 / 世界 / 模板 / 生图）默认收起：这四项不常用，
+    // 全展开会把历史会话挤到屏幕外，窄屏手机上连第一行都看不到。
+    var creativeExpanded by rememberSaveable { mutableStateOf(false) }
 
     val shown = remember(index, query) {
         val q = query.trim()
@@ -121,138 +133,127 @@ fun ConversationDrawer(
     }
 
     ModalDrawerSheet(Modifier.testTag("drawer")) {
-        LazyColumn(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxSize()) {
             // ── 新建 ──
-            item {
-                Surface(
-                    onClick = onNew,
-                    shape = RoundedCornerShape(14.dp),
-                    color = Palette.Accent,
-                    modifier = Modifier.fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)
-                        .height(42.dp).testTag("drawer-new"),
+            Surface(
+                onClick = onNew,
+                shape = RoundedCornerShape(14.dp),
+                color = Palette.Accent,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)
+                    .height(42.dp).testTag("drawer-new"),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp), tint = Palette.OnAccent)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "新对话", color = Palette.OnAccent, fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-            }
-
-            item { DrawerSection("应用") }
-            item { DrawerEntry(Icons.Filled.Settings, "设置", "drawer-settings", onOpenSettings) }
-            onOpenPlugins?.let { f ->
-                item {
-                    DrawerEntry(
-                        R.drawable.ic_drawer_plugin, "插件", "drawer-plugins", f,
-                        trailing = summary?.enabledPlugins?.let { n -> "已启用 $n" },
+                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp), tint = Palette.OnAccent)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "新对话", color = Palette.OnAccent, fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
             }
-            item { DrawerSection("创作与资料") }
-            onOpenImage?.let { f ->
-                item { DrawerEntry(R.drawable.ic_drawer_image, "生图", "drawer-image", f, trailing = "文字生成图片") }
+
+            // ── 搜索（固定在历史列表上方） ──
+            SearchRow(query) { query = it }
+
+            Text(
+                "历史会话",
+                style = MaterialTheme.typography.titleSmall,
+                color = Palette.Fg,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 6.dp),
+            )
+
+            // ── 历史会话：单独滚动，底部导航始终停在屏幕内 ──
+            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                if (shown.isEmpty()) {
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                if (query.isEmpty()) "还没有对话" else "没有匹配「$query」的对话",
+                                style = MaterialTheme.typography.bodyMedium, color = Palette.Fg3,
+                            )
+                            if (query.isEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text("点击上方「新对话」开始", style = MaterialTheme.typography.bodySmall, color = Palette.Fg3)
+                            }
+                        }
+                    }
+                } else {
+                    items(shown, key = { it.id }) { m ->
+                        ConvRow(
+                            m, m.id == currentId,
+                            onClick = { onSelect(m.id) },
+                            onRename = { renaming = m },
+                            onDelete = { deleting = m },
+                            onExport = onExport?.let { f -> { f(m.id) } },
+                        )
+                    }
+                }
+                item { Spacer(Modifier.height(8.dp)) }
             }
-            onOpenPersonas?.let { f ->
-                item {
+
+            // ── 固定底部导航：不随历史列表滚走 ──
+            HorizontalDivider(color = Palette.Line)
+            CreativeGroup(creativeExpanded, { creativeExpanded = !creativeExpanded }) {
+                onOpenImage?.let { f ->
+                    DrawerEntry(R.drawable.ic_drawer_image, "生图", "drawer-image", f, trailing = "文字生成图片")
+                }
+                onOpenPersonas?.let { f ->
                     DrawerEntry(
                         R.drawable.ic_drawer_people, "助手", "drawer-personas", f,
                         trailing = summary?.let { s ->
                             listOfNotNull(
                                 s.personaCount?.let { n -> "$n 助手" },
-                                s.promptCount?.let { n -> "$n 提示词" },
+                                s.promptCount?.let { n -> "$n 常用语" },
                             ).joinToString(" · ").ifEmpty { null }
                         },
                     )
                 }
-            }
-            onOpenWorlds?.let { f ->
-                item {
+                onOpenWorlds?.let { f ->
                     DrawerEntry(
                         R.drawable.ic_drawer_world, "世界", "drawer-worlds", f,
                         trailing = summary?.worldCount?.let { n -> "$n 个世界" } ?: "世界模板",
                     )
                 }
-            }
-            onOpenTemplates?.let { f ->
-                item {
+                onOpenTemplates?.let { f ->
                     DrawerEntry(
-                        R.drawable.ic_drawer_template, "模板", "drawer-templates", f,
-                        trailing = summary?.templateCount?.let { n -> "$n 个模板" },
+                        R.drawable.ic_drawer_template, "切换对话指令", "drawer-templates", f,
+                        trailing = summary?.templateCount?.let { n -> "$n 个指令" },
                     )
                 }
             }
-            item { DrawerSection("账户") }
-            onOpenUsage?.let { f ->
-                item { DrawerEntry(R.drawable.ic_drawer_usage, "用量", "drawer-usage", f, trailing = "Token 统计") }
-            }
-            onOpenBalance?.let { f ->
-                item {
-                    DrawerEntry(
-                        R.drawable.ic_drawer_wallet, "余额", "drawer-balance", f,
-                        trailing = when (summary?.hasBalanceKey) {
-                            true -> "查看余额"
-                            false -> "未配置 Key"
-                            null -> null
-                        },
-                    )
-                }
-            }
-
-            // ── 历史会话 ──
-            item {
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider(color = Palette.Line)
-                Text(
-                    "历史会话",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Palette.Fg,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+            onOpenPlugins?.let { f ->
+                DrawerEntry(
+                    R.drawable.ic_drawer_plugin, "插件", "drawer-plugins", f,
+                    trailing = summary?.enabledPlugins?.let { n -> "已启用 $n" },
                 )
             }
-            item {
-                SearchRow(query) { query = it }
-                Spacer(Modifier.height(8.dp))
+            onOpenUsage?.let { f ->
+                DrawerEntry(R.drawable.ic_drawer_usage, "用量", "drawer-usage", f, trailing = "Token 统计")
+            }
+            onOpenBalance?.let { f ->
+                DrawerEntry(
+                    R.drawable.ic_drawer_wallet, "余额", "drawer-balance", f,
+                    trailing = when (summary?.hasBalanceKey) {
+                        true -> "查看余额"
+                        false -> "未配置 Key"
+                        null -> null
+                    },
+                )
             }
 
-            if (shown.isEmpty()) {
-                item {
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 40.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            if (query.isEmpty()) "还没有对话" else "没有匹配「$query」的对话",
-                            style = MaterialTheme.typography.bodyMedium, color = Palette.Fg3,
-                        )
-                        if (query.isEmpty()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text("点击上方「新对话」开始", style = MaterialTheme.typography.bodySmall, color = Palette.Fg3)
-                        }
-                    }
-                }
-            } else {
-                items(shown, key = { it.id }) { m ->
-                    ConvRow(
-                        m, m.id == currentId,
-                        onClick = { onSelect(m.id) },
-                        onRename = { renaming = m },
-                        onDelete = { deleting = m },
-                        onExport = onExport?.let { f -> { f(m.id) } },
-                    )
-                }
-            }
-
-            item { Spacer(Modifier.height(12.dp).navigationBarsPadding()) }
+            // 设置固定在抽屉最底部
+            HorizontalDivider(color = Palette.Line)
+            DrawerEntry(Icons.Filled.Settings, "设置", "drawer-settings", onOpenSettings)
+            Spacer(Modifier.height(8.dp).navigationBarsPadding())
         }
     }
 
@@ -268,6 +269,56 @@ fun ConversationDrawer(
             text = { Text("将删除「${m.title}」，不可恢复。") },
             confirmButton = { TextButton(onClick = { onDelete(m.id); deleting = null }) { Text("删除", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } })
+    }
+}
+
+/**
+ * 默认折叠的「创作与资料」分组（生图 / 助手 / 世界 / 指令）。
+ * 只有展开时才组合子项；展开后的内容限制在有界高度内并可滚动，
+ * 避免键盘弹出或窄屏时把搜索框和固定底部的设置顶出屏幕。
+ */
+@Composable
+private fun CreativeGroup(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val src = remember { MutableInteractionSource() }
+    Row(
+        Modifier.fillMaxWidth().height(42.dp)
+            .pressScale(src)
+            .clickable(
+                interactionSource = src,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onToggle,
+            )
+            .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+            .testTag("drawer-creative")
+            .padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "创作与资料",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Palette.Fg,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            contentDescription = if (expanded) "收起创作与资料" else "展开创作与资料",
+            modifier = Modifier.size(20.dp),
+            tint = Palette.Fg3,
+        )
+    }
+    if (expanded) {
+        Column(
+            Modifier.fillMaxWidth()
+                .heightIn(max = 220.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            content()
+        }
     }
 }
 

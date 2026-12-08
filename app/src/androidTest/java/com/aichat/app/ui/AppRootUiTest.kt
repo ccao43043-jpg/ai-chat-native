@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -88,6 +89,7 @@ class AppRootUiTest {
         closeKeyboard()
         // 生图页从抽屉进入（底部 Tab 已去掉）
         rule.onNodeWithTag("open-drawer").performClick()
+        rule.onNodeWithTag("drawer-creative").performClick()
         rule.onNodeWithTag("drawer-image").performClick()
         rule.waitUntilExists("image-back")
         rule.onNodeWithTag("image-back").performClick()
@@ -175,9 +177,13 @@ class AppRootUiTest {
         rule.onNodeWithTag("regen").performClick()
         rule.waitUntilExists("ver-label")
         rule.waitUntilExists("send")
-        rule.waitUntilExists(text = "2/2")
+        rule.waitUntilExists(text = "第 2/2 版")
+        // 版本切换控件是 48dp 触控热区：点之前先断言三个控件都够大（宽高都 ≥ 48dp）
+        rule.onNodeWithTag("ver-prev").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("ver-label").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("ver-next").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
         rule.onNodeWithTag("ver-prev").performClick()
-        rule.waitUntilExists(text = "1/2")
+        rule.waitUntilExists(text = "第 1/2 版")
         // 用户行与助手行各有一个 edit（同一个 tag）。助手行的编辑器只有「保存」，
         // 只有用户行才有「保存并重新发送」——所以必须按祖先 actions-user 精确定位，
         // 直接用下标取（[0] / [n-1]）会点到助手那条，然后等不到 editor-resend 超时。
@@ -203,6 +209,7 @@ class AppRootUiTest {
     fun personasLibraryStartsConversation() {
         launch()
         rule.onNodeWithTag("open-drawer").performClick()
+        rule.onNodeWithTag("drawer-creative").performClick()
         rule.onNodeWithTag("drawer-personas").performClick()
         rule.waitUntilExists("persona-p-translator")
         rule.onNodeWithTag("persona-p-translator").performClick()
@@ -223,6 +230,10 @@ class AppRootUiTest {
         rule.onNodeWithTag("regen").performClick()
         rule.waitUntilExists("ver-label")
         rule.waitUntilExists("send")
+        // 版本切换控件 48dp 热区：点开菜单前先断言宽高都够
+        rule.onNodeWithTag("ver-prev").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("ver-label").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("ver-next").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
         rule.onNodeWithTag("ver-label").performClick()
         rule.waitUntilExists("version-menu")
     }

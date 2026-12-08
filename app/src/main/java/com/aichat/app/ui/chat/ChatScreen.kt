@@ -100,6 +100,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * 聊天页：顶栏（抽屉 / 标题 + 模型切换 / 更多）、消息列表（reverseLayout，流式时贴底）、输入区。
@@ -353,18 +354,50 @@ fun ChatScreen(
                     else -> target?.let { "实际使用：" + it.second } ?: "选择模型"
                 }
                 val modelMotion = if (rememberAnimationsOn()) Motion.quick else 0
-                Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val drawerPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                        Box(
-                            Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(Palette.Surface2)
-                                .pressScale(drawerPress)
-                                .clickable(interactionSource = drawerPress, indication = null, role = Role.Button,
-                                    onClickLabel = "打开对话列表") { scope.launch { drawer.open() } }
-                                .testTag("open-drawer"),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Filled.Menu, "对话列表") }
+                // 状态区（用量 / 插件徽标）收进溢出菜单，顶栏只留标题 + 模型，整体高度更紧凑。
+                // 无对话、无徽标、无自定义用量挂载时不渲染该段，菜单里不留空区。
+                val headerContent: (@Composable () -> Unit)? =
+                    if (conv == null && hbadges.isEmpty() && ChatMounts.usage == null) null else {
+                        {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                ChatMounts.usage?.invoke(conv, settings) ?: DefaultUsageChip(conv, settings)
+                                if (hbadges.isNotEmpty()) Row(
+                                    Modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(rememberScrollState())
+                                        .testTag("header-badges"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    hbadges.forEach { b ->
+                                        BadgeChip(b, prefix = when (b.plugin) { "affect" -> "💓 "; else -> "" },
+                                            onClick = {
+                                                // 先从菜单收起，再打开面板 / 弹详情，避免浮层叠加。
+                                                menu = false
+                                                if (b.action != null) panel = b.action else b.detail?.let(controller::toast)
+                                            })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val drawerPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    Box(
+                        Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(Palette.Surface2)
+                            .pressScale(drawerPress)
+                            .clickable(interactionSource = drawerPress, indication = null, role = Role.Button,
+                                onClickLabel = "打开对话列表") { scope.launch { drawer.open() } }
+                            .testTag("open-drawer"),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.Menu, "对话列表") }
+                    // 标题与模型竖向叠在中间区，夹在左侧抽屉与右侧错误/更多按钮之间。
+                    Column(
+                        Modifier.weight(1f).padding(horizontal = 10.dp),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
                         Text(
                             conv?.title ?: "新对话",
                             maxLines = 1,
@@ -373,46 +406,11 @@ fun ChatScreen(
                             fontSize = 21.sp,
                             lineHeight = 28.sp,
                             fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
                         )
-                        // 红点独立成一个行内目标：44dp 命中盒不能再叠在「更多」按钮上，
-                        // 否则会把按钮的点击整块截走——有插件错误时溢出菜单反而打不开。
-                        // 放在「更多」左侧：出错时按钮左移一个目标，只在错误出现/清空时跳动一次。
-                        PluginErrorDot(count = pluginErrs.size, onClick = { pluginErrPanel = true })
-                        Box {
-
-                            val morePress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                            Box(
-                                Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                    .background(Palette.Surface2)
-                                    .pressScale(morePress)
-                                    .clickable(interactionSource = morePress, indication = null, role = Role.Button,
-                                        onClickLabel = "更多操作") { menu = true },
-                                contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Filled.MoreVert, "更多") }
-                            ChatOverflowMenu(
-                                expanded = menu,
-                                onDismiss = { menu = false },
-                                conv = conv,
-                                // 有插件错误时，菜单第一项就是入口（不依赖顶栏那个小气泡被发现）；
-                                // 「插件错误（N）」的文案格式被 PluginErrorsUiTest 锁定，不能改。
-                                extraMenu = if (pluginErrs.isEmpty()) extraMenu else
-                                    listOf("插件错误（${pluginErrs.size}）" to { menu = false; pluginErrPanel = true }) + extraMenu,
-                                onExport = { menu = false; conv?.let { exportConv(it.id) } },
-                                // RP 类入口收敛：合并面板，先懒建对话（体检/生图入口已撤，功能代码保留）
-                                onRpHub = { menu = false; controller.ensureConversation(); rpHub = RpHubTab.STATUS },
-                                onBackup = { menu = false; onOpenSettings(SettingsDestination.DataBackup) },
-                            )
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
                         val modelPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         Row(
-                            Modifier.weight(1f, fill = false).heightIn(min = 48.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
                                 .pressScale(modelPress)
                                 .clickable(
                                     interactionSource = modelPress,
@@ -430,28 +428,41 @@ fun ChatScreen(
                                 targetState = modelLabel,
                                 transitionSpec = { fadeIn(tween(modelMotion)) togetherWith fadeOut(tween(modelMotion)) },
                                 label = "model-in-use",
-                                modifier = Modifier.weight(1f, fill = false).testTag("model-in-use"),
+                                modifier = Modifier.weight(1f).testTag("model-in-use"),
                             ) { label ->
                                 Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, lineHeight = 20.sp, color = Palette.Fg2)
                             }
                             Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp), tint = Palette.Fg3)
                         }
-                        ChatMounts.usage?.invoke(conv, settings) ?: DefaultUsageChip(conv, settings)
                     }
-                    if (hbadges.isNotEmpty()) Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 2.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            Modifier.weight(1f).horizontalScroll(rememberScrollState()).testTag("header-badges"),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            hbadges.forEach { b ->
-                                BadgeChip(b, prefix = when (b.plugin) { "affect" -> "💓 "; else -> "" },
-                                    onClick = { if (b.action != null) panel = b.action else b.detail?.let(controller::toast) })
-
-                            }
-                        }
+                    // 红点独立成一个行内目标：44dp 命中盒不能再叠在「更多」按钮上，
+                    // 否则会把按钮的点击整块截走——有插件错误时溢出菜单反而打不开。
+                    // 放在「更多」左侧：出错时按钮左移一个目标，只在错误出现/清空时跳动一次。
+                    PluginErrorDot(count = pluginErrs.size, onClick = { pluginErrPanel = true })
+                    Box {
+                        val morePress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        Box(
+                            Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(Palette.Surface2)
+                                .pressScale(morePress)
+                                .clickable(interactionSource = morePress, indication = null, role = Role.Button,
+                                    onClickLabel = "更多操作") { menu = true },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Filled.MoreVert, "更多") }
+                        ChatOverflowMenu(
+                            expanded = menu,
+                            onDismiss = { menu = false },
+                            conv = conv,
+                            // 有插件错误时，菜单第一项就是入口（不依赖顶栏那个小气泡被发现）；
+                            // 「插件错误（N）」的文案格式被 PluginErrorsUiTest 锁定，不能改。
+                            extraMenu = if (pluginErrs.isEmpty()) extraMenu else
+                                listOf("插件错误（${pluginErrs.size}）" to { menu = false; pluginErrPanel = true }) + extraMenu,
+                            onExport = { menu = false; conv?.let { exportConv(it.id) } },
+                            // RP 类入口收敛：合并面板，先懒建对话（体检/生图入口已撤，功能代码保留）
+                            onRpHub = { menu = false; controller.ensureConversation(); rpHub = RpHubTab.STATUS },
+                            onBackup = { menu = false; onOpenSettings(SettingsDestination.DataBackup) },
+                            headerContent = headerContent,
+                        )
                     }
                 }
             },
@@ -484,6 +495,37 @@ fun ChatScreen(
                         val rev = remember(st.messages) { st.messages.asReversed() }
                         val liveKey = st.stream?.liveId
                         val lastId = liveKey ?: st.messages.lastOrNull()?.id
+                        // 世界判定只跟会话的世界配置和服务层有关，与消息无关：整段算一次并缓存，
+                        // 消息增长 / 流式 flush 带来的重组不会每条消息都重新解析 rpState。
+                        val hasWorldRef = remember(conv?.rpState, conv?.extras, autoChar) {
+                            worldConfigured(conv, autoChar)
+                        }
+                        // RP 分层按「对话」判定一次，不能因为消息/会话上挂了人格名就打开：
+                        // 普通助手人格（如 p-translator）也有 personaId 与名字，那只是说话人身份。
+                        // 只有显式 RP 证据才进入分层：
+                        //   1. 会话挂着世界（hasWorldRef）；
+                        //   2. personaId 命中的角色卡在 extras 里带 RP 卡元数据；
+                        //   3. 已有自动角色状态；
+                        //   4. 会话挂的是显式 RP 模板（判定复用 RP 生成的 AutoChar.isRpTemplate，
+                        //      普通提示词模板不算；自动角色生成关着时同样成立）；
+                        //   5. personaId 缺失时，保守回退到会话人格名（兼容 v1.9.6 老角色会话）。
+                        val conversationRpMode = remember(
+                            conv?.id, conv?.rpState, conv?.extras, conv?.personaName, conv?.templateId,
+                            templates, personas, autoChar, hasWorldRef,
+                        ) {
+                            if (conv == null) hasWorldRef else {
+                                val personaId = (conv.extras["personaId"] as? JsonPrimitive)
+                                    ?.contentOrNull?.takeIf { it.isNotBlank() }
+                                val personaHasRpCard = personaId != null &&
+                                    hasRpCardMetadata(personas.firstOrNull { it.id == personaId }?.extras)
+                                val autoState = autoChar?.let { runCatching { it.stateOf(conv) }.getOrNull() }
+                                val rpTemplate = conv.templateId?.takeIf { it.isNotBlank() }?.let { id ->
+                                    runCatching { AutoChar.isRpTemplate(mapOf("templateId" to id), templates.filter { it.id == id }.map { mapOf("id" to it.id, "skill" to it.skill, "tags" to it.tags) }) }.getOrDefault(false)
+                                } ?: false
+                                hasWorldRef || personaHasRpCard || present(autoState) || rpTemplate ||
+                                    (personaId == null && !conv.personaName.isNullOrBlank())
+                            }
+                        }
                         val row: @Composable (com.aichat.app.domain.model.Message, Boolean) -> Unit = { m, live ->
                             val isUser = m.role == com.aichat.app.domain.model.Role.USER
                             val ms = remember(m, conv, settings, live) { if (conv != null && !live) runCatching { deps.plugins.messageState(m, settings, conv) }.getOrNull() else null }
@@ -495,6 +537,11 @@ fun ChatScreen(
                                 val model = m.model ?: (m.extras["model"] as? kotlinx.serialization.json.JsonPrimitive)?.content
                                 listOfNotNull(pn?.let { listOfNotNull(pe, it).joinToString(" ") }, model).joinToString(" · ").ifEmpty { null }
                             } }
+                            // 说话人身份：消息人格快照优先，其次会话 persona。
+                            // 注意这只是「谁在说」，不参与 RP 判定——RP 已在上层按对话算好（conversationRpMode）。
+                            val msgPersona = (m.extras["personaName"] as? kotlinx.serialization.json.JsonPrimitive)
+                                ?.contentOrNull?.takeIf { it.isNotBlank() }
+                            val convPersona = conv?.personaName?.takeIf { it.isNotBlank() }
                             val canCont = !isUser && !live && controller.canContinue(m)
                             val actions = remember(m, live, isUser, canCont) { if (live) MessageActions() else MessageActions(
                                 onEdit = if (isUser || m.content.isNotEmpty()) ({ editing = m.id }) else null,
@@ -519,8 +566,11 @@ fun ChatScreen(
                             MessageItem(m, streaming = live && !isUser, badges = badges,
                                 onToast = controller::toast, onImage = { viewing = it },
                                 view = MessageView(busy = busy, dim = ms?.dim == true, label = ms?.label, isLast = isLast, headName = headName,
-                                    // 对话分层的默认说话人：会话里唯一的角色
-                                    speaker = (m.extras["personaName"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: conv?.personaName),
+                                    // 对话分层的默认说话人：消息自带的人格快照优先，否则会话里唯一的角色
+                                    speaker = msgPersona ?: convPersona,
+                                    // RP 分层只看会话级证据（世界 / 角色卡 RP 元数据 / 自动角色状态 /
+                                    // personaId 缺失时的老会话人格名），普通助手人格名不再触发。
+                                    rpMode = conversationRpMode),
                                 actions = actions)
                         }
                         LazyColumn(state = listState, reverseLayout = true,
@@ -906,3 +956,51 @@ private fun autoMetaJson(
 
 private fun jsonStrings(obj: JsonObject, key: String): List<String> =
     (obj[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
+
+/** 角色卡里显式的 RP 元数据键：任一非空即说明这是角色扮演卡，而不是普通助手人格。 */
+private val RP_CARD_KEYS = listOf("cardSpec", "cardRaw", "firstMes", "loreText", "mesExample")
+
+/** 人格 extras 是否带显式角色卡元数据（按 id 命中人格时使用）。 */
+private fun hasRpCardMetadata(extras: Any?): Boolean =
+    (extras as? Map<*, *>)?.let { map -> RP_CARD_KEYS.any { key -> present(map[key]) } } ?: false
+
+/**
+ * 宽松的「有值」判定：null / 空白串 / 空集合 / 空对象都算没有。
+ * stateOf 的返回类型随实现可能是 JsonObject、Map 或普通对象，这里不绑定具体类型。
+ */
+private fun present(value: Any?): Boolean = when (value) {
+    null -> false
+    is JsonPrimitive -> !value.contentOrNull.isNullOrBlank()
+    is CharSequence -> value.isNotBlank()
+    is JsonObject -> value.isNotEmpty()
+    is JsonArray -> value.isNotEmpty()
+    is Map<*, *> -> value.isNotEmpty()
+    is Collection<*> -> value.isNotEmpty()
+    else -> true
+}
+
+/**
+ * 会话是否显式挂着世界——RP 分层只认配置，不看消息正文。
+ *
+ * 世界引用有三代写法，都要认：
+ *  1. 服务层 [AutoCharService.worldKey] 认得的世界键：原生 startFromWorld / applyWorld 把世界与
+ *     设定块写进会话、但没留原始引用时，只有它能看出来（对话页别处也在用它）；
+ *  2. `Worlds.makeWorldRef` 写下的对象（`{id, ...}`，不是字符串），以及更早的字符串形态；
+ *  3. 老数据的根字段 `extras.worldId` / `extras.worldRef`。
+ * 解析一律走 contentOrNull：JsonNull 的 content 是 "null"，不能当成世界名。
+ */
+private fun worldConfigured(conv: Conversation?, svc: AutoCharService?): Boolean {
+    if (conv == null) return false
+    if (!svc?.worldKey(conv).isNullOrBlank()) return true
+    return listOfNotNull(
+        conv.rpState?.get("worldRef"),
+        conv.extras["worldRef"],
+        conv.extras["worldId"],
+    ).any { ref ->
+        when (ref) {
+            is JsonPrimitive -> !ref.contentOrNull.isNullOrBlank()
+            is JsonObject -> !(ref["id"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()
+            else -> false
+        }
+    }
+}

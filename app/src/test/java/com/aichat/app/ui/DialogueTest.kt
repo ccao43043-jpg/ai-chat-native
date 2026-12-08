@@ -1,7 +1,9 @@
 package com.aichat.app.ui
 
 import com.aichat.app.ui.common.Dialogue
+import com.aichat.app.ui.common.DialogueContext
 import com.aichat.app.ui.common.DlgPart
+import com.aichat.app.ui.common.MdBlock
 import com.aichat.app.ui.theme.BubbleTreatment
 import com.aichat.app.ui.theme.Speakers
 import org.junit.Assert.assertEquals
@@ -13,6 +15,8 @@ import org.junit.Test
 class DialogueTest {
 
     private fun parts(t: String, def: String? = null) = Dialogue.parts(t, def)
+
+    private val context = DialogueContext(rpMode = true, defaultSpeaker = "林墨")
 
     @Test fun speechActionNarrationSplit() {
         // 文本顺序就是演讲顺序：先有动作描写，才有那句台词
@@ -168,5 +172,47 @@ class DialogueTest {
         assertEquals(DlgPart.Speech("林墨", "开。这场雨不停，我就不关。"), ps[0])
         assertEquals(DlgPart.Action("他抬眼看窗外。"), ps[1])
         assertEquals(DlgPart.Speech("林墨", "苏晚，过来坐。"), ps[2])
+    }
+
+    @Test fun shortAndMixedLanguageSpeech() {
+        listOf("「嗯。」" to "嗯。", "林墨：晚安。" to "晚安。", "“Wait.”" to "Wait.").forEach { (input, body) ->
+            assertFalse(Dialogue.isDialogue(input))
+            assertTrue(Dialogue.isDialogue(input, context))
+            assertEquals(listOf(DlgPart.Speech("林墨", body)), Dialogue.parts(input, context))
+        }
+    }
+
+    @Test fun speechCueAndQuotedObjectStayDistinct() {
+        val input = "她轻声说：“你先走。”"
+        val expected = listOf(DlgPart.Narration("她轻声说："), DlgPart.Speech("林墨", "你先走。"))
+        assertEquals(expected, Dialogue.parts(input, context))
+        val quotedObject = "她把“备用钥匙”放回抽屉。"
+        assertEquals(listOf(DlgPart.Narration(quotedObject)), Dialogue.parts(quotedObject, context))
+    }
+
+    @Test fun starredQuoteIsSpeechNotAction() {
+        // *「等等。」* —— 星号只是强调，内容其实是台词
+        assertEquals(DlgPart.Speech("林墨", "等等。"), Dialogue.parts("*「等等。」*", context).single())
+    }
+
+    @Test fun starredQuotedObjectStaysAction() {
+        // 被引用的名词不是台词，强调星号整体仍是动作
+        assertEquals(DlgPart.Action("他喜欢「苹果」"), Dialogue.parts("*他喜欢「苹果」*", context).single())
+    }
+
+    @Test fun aNewUnnamedParagraphAfterMultipleSpeakersRemainsAnonymous() {
+        val input = "林墨：“早。”\n\n苏晚：“晚安。”\n\n“等一下。”"
+        assertEquals(listOf("林墨", "苏晚", null), Dialogue.parts(input, context).filterIsInstance<DlgPart.Speech>().map { it.speaker })
+    }
+
+    @Test fun partialSpeechAndCompletedSpeechWithAppendedMarkdown() {
+        assertEquals(DlgPart.Speech("林墨", "等"), Dialogue.parts("「等", context).single())
+        val text = "「等一下。」\n\n- 钥匙\n- 手电\n\n```text\n苏晚：\"code\"\n```"
+        val parts = Dialogue.parts(text, context)
+        assertEquals(listOf(DlgPart.Speech("林墨", "等一下。")), parts.filterIsInstance<DlgPart.Speech>())
+        assertTrue(parts.filterIsInstance<DlgPart.Block>().any { it.block is MdBlock.ListBlock })
+        assertTrue(parts.filterIsInstance<DlgPart.Block>().any { it.block is MdBlock.Code })
+        val inline = "执行 `say \"hi\"`。"
+        assertEquals(listOf(DlgPart.Narration(inline)), Dialogue.parts(inline, context))
     }
 }

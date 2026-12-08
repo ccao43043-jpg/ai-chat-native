@@ -40,13 +40,14 @@ import com.aichat.app.ui.theme.Speakers
  *
  * 视觉层级只有一句话：台词是有色的实体，其余三类都是它的注脚。
  *
- *   台词  角色色卡片 + 首字徽记 + 名字 + 16sp 无衬线正文
- *          —— 一条消息里唯一有底、有名、有角色身份的内容
- *   动作  无底色，衬线斜体 + 中性细竖线
- *          —— 像舞台指示，清楚但主动退后
- *   内心  无底色，角色色斜体 + 虚线
- *          —— 借角色色表明"这是谁在想"，不抢台词的存在感
- *   旁白  无底色，衬线常规体 + 更松的行距
+ *   台词  淡色底 + 2dp 实线 + 名字 + 17sp 高对比正文
+ *          —— 一条消息里唯一有底、有竖线、有角色身份的内容
+ *          —— 解析不出说话人时退到主题色（primary），分层依然成立
+ *   动作  无底色、无竖线，衬线斜体 + 缩进
+ *          —— 像舞台指示，靠缩进退后，不再靠一根线抢视线
+ *   内心  无底色，主题色斜体 + 虚线，括号保留
+ *          —— 借括号与虚线表明"这是谁在想"，不抢台词的存在感
+ *   旁白  无底色，衬线常规体、齐左
  *          —— 场景文字，回到小说正文的节奏
  *
  * 旧版在每个角色的小气泡外再套一个大助手气泡，盒中盒让层级互相打架；
@@ -66,15 +67,20 @@ fun DialogueBody(
     defaultSpeaker: String? = null,
     modifier: Modifier = Modifier,
     onCopy: (String) -> Unit = {},
+    rpMode: Boolean = false,
 ) {
     // 解析异常（极端输入）时退回整段旁白，不让一条消息拖垮列表
-    val parts = remember(text, defaultSpeaker) {
-        runCatching { Dialogue.parts(text, defaultSpeaker) }
+    val parts = remember(text, defaultSpeaker, rpMode) {
+        runCatching { Dialogue.parts(text, DialogueContext(rpMode, defaultSpeaker)) }
             .getOrElse { listOf(DlgPart.Narration(text)) }
     }
     val fallback = defaultSpeaker.orEmpty()
+    // RP 模式下说话人归属由 Dialogue.parts 负责：null 表示"未识别的多人台词"，
+    // 必须一路保持为空串（SpeechCard 会退到主题色匿名样式），不能再被默认说话人顶替；
+    // 传统模式沿用默认说话人兜底。Inner 的兜底行为两种模式都不变。
+    val speechFallback = if (rpMode) "" else fallback
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DlgGap)) {
-        parts.forEach { p -> DlgPartView(p, fallback, onCopy) }
+        parts.forEach { p -> DlgPartView(p, speechFallback, fallback, onCopy) }
     }
 }
 
@@ -88,6 +94,7 @@ fun DialogueReveal(
     defaultSpeaker: String? = null,
     modifier: Modifier = Modifier,
     onCopy: (String) -> Unit = {},
+    rpMode: Boolean = false,
 ) {
     var shown by remember { mutableIntStateOf(text.length) }
     LaunchedEffect(text) {
@@ -99,17 +106,28 @@ fun DialogueReveal(
             shown = (shown + ((gap + 4) / 5).coerceAtLeast(1)).coerceAtMost(target)
         }
     }
-    DialogueBody(if (shown >= text.length) text else text.substring(0, shown), defaultSpeaker, modifier, onCopy)
+    DialogueBody(
+        text = if (shown >= text.length) text else text.substring(0, shown),
+        defaultSpeaker = defaultSpeaker,
+        modifier = modifier,
+        onCopy = onCopy,
+        rpMode = rpMode,
+    )
 }
 
 @Composable
-private fun DlgPartView(p: DlgPart, fallback: String, onCopy: (String) -> Unit) {
+private fun DlgPartView(
+    p: DlgPart,
+    speechFallback: String,
+    innerFallback: String,
+    onCopy: (String) -> Unit,
+) {
     val base = MaterialTheme.typography.bodyLarge
     when (p) {
         is DlgPart.Block -> MarkdownBlock(p.block, onCopy)
-        is DlgPart.Speech -> SpeechCard(p.speaker ?: fallback, p.text, base)
+        is DlgPart.Speech -> SpeechCard(p.speaker ?: speechFallback, p.text, base)
         is DlgPart.Action -> ActionLine(p.text, base)
-        is DlgPart.Inner -> InnerLine(p.text, p.speaker ?: fallback, base)
+        is DlgPart.Inner -> InnerLine(p.text, p.speaker ?: innerFallback, base)
         is DlgPart.Narration -> NarrationLine(p.text, base)
     }
 }
@@ -119,20 +137,26 @@ private fun DlgPartView(p: DlgPart, fallback: String, onCopy: (String) -> Unit) 
  *
  * 名字、首字徽记和台词放在同一个容器里，避免名字悬在气泡外、再靠一根细线
  * 强行关联。卡片本身是台词唯一的底色，因此也不需要外层助手气泡再来框一次。
+ *
+ * 淡底 + 2dp 实线是台词的固定签名：即使没解析出说话人，也仍要一眼看出
+ * "这是被说出来的话"，此时退到主题色（primary），不留下一条没有主人的线。
  */
 @Composable
 private fun SpeechCard(speaker: String, text: String, base: TextStyle) {
     val name = speaker.trim()
     val skin = remember(name) { Speakers.skin(name) }
+    val accent = if (name.isEmpty()) MaterialTheme.colorScheme.primary else skin.color
     val codeBg = MaterialTheme.colorScheme.surfaceVariant
     val linkColor = MaterialTheme.colorScheme.primary
     val spoken = remember(text, codeBg, linkColor) { quoted(text, codeBg, linkColor) }
     Column(
         Modifier.fillMaxWidth().widthIn(max = 720.dp)
-            .then(if (name.isNotEmpty()) Modifier.drawBehind {
-                drawLine(skin.color, Offset(1.dp.toPx(), 0f), Offset(1.dp.toPx(), size.height), 2.dp.toPx())
-            } else Modifier)
-            .padding(start = if (name.isNotEmpty()) 12.dp else 0.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            .drawBehind {
+                // 先铺一层很淡的角色色底，再压上 2dp 实线：台词始终是有实体的一块
+                drawRect(accent.copy(alpha = 0.06f))
+                drawLine(accent, Offset(1.dp.toPx(), 0f), Offset(1.dp.toPx(), size.height), 2.dp.toPx())
+            }
+            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
     ) {
         if (name.isNotEmpty()) {
             Row(
@@ -151,15 +175,21 @@ private fun SpeechCard(speaker: String, text: String, base: TextStyle) {
         }
         Text(
             spoken,
-            style = base.copy(fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 28.sp),
+            style = base.copy(
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Medium,
+                fontSize = 17.sp,
+                lineHeight = 28.sp,
+            ),
             color = Palette.Fg,
         )
     }
 }
 
 /**
- * 动作 / 舞台指示：中性细线 + 衬线斜体。
- * 它只在描述发生了什么，不参与「谁在说话」的颜色编码。
+ * 动作 / 舞台指示：缩进 + 衬线斜体，不再画竖线。
+ * 它只在描述发生了什么，不参与「谁在说话」的颜色编码；靠缩进退后一格，
+ * 避免和台词那条实线互相争抢"这里有内容"的信号。
  */
 @Composable
 private fun ActionLine(text: String, base: TextStyle) {
@@ -169,23 +199,15 @@ private fun ActionLine(text: String, base: TextStyle) {
     Row(
         Modifier
             .fillMaxWidth()
-            .drawBehind {
-                drawLine(
-                    color = Palette.Line2,
-                    start = Offset(1.dp.toPx(), 3.dp.toPx()),
-                    end = Offset(1.dp.toPx(), size.height - 3.dp.toPx()),
-                    strokeWidth = 1.5.dp.toPx(),
-                )
-            }
-            .padding(start = 12.dp, top = 1.dp, bottom = 1.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 1.dp, bottom = 1.dp),
     ) {
         Text(
             annotated,
             style = base.copy(
                 fontFamily = FontFamily.Serif,
                 fontStyle = FontStyle.Italic,
-                fontSize = 15.sp,
-                lineHeight = 25.sp,
+                fontSize = 16.sp,
+                lineHeight = 26.sp,
                 letterSpacing = 0.16.sp,
             ),
             color = Palette.Fg2.copy(alpha = 0.88f),
@@ -194,17 +216,19 @@ private fun ActionLine(text: String, base: TextStyle) {
 }
 
 /**
- * 内心独白：琥珀色斜体 + 细虚线，先与台词区分开，再读到括号。
- * 虚线是"不是正说话"的第二层提示，不会像另一颗气泡那样抢正文。
+ * 内心独白：主题色斜体 + 细虚线，先与台词区分开，再读到括号。
+ * 虚线与括号是"不是正说话"的两层提示，取主题色的淡化色而不是硬编码琥珀，
+ * 换主题时不会和整体配色脱节；虚线仍带角色色，保留"这是谁在想"。
  */
 @Composable
 private fun InnerLine(text: String, speaker: String, base: TextStyle) {
     val skin = remember(speaker) { Speakers.skin(speaker) }
+    val tint = MaterialTheme.colorScheme.tertiary
     val codeBg = MaterialTheme.colorScheme.surfaceVariant
     val linkColor = MaterialTheme.colorScheme.primary
-    val annotated = remember(text, skin.color, codeBg, linkColor) {
+    val annotated = remember(text, tint, codeBg, linkColor) {
         buildAnnotatedString {
-            val mark = SpanStyle(color = Color(0xFFE4B96D), fontStyle = FontStyle.Italic)
+            val mark = SpanStyle(color = tint, fontStyle = FontStyle.Italic)
             pushStyle(mark); append("（"); pop()
             append(toAnnotated(Markdown.inline(text), codeBg, linkColor))
             pushStyle(mark); append("）"); pop()
@@ -234,12 +258,12 @@ private fun InnerLine(text: String, speaker: String, base: TextStyle) {
                 lineHeight = 25.sp,
                 letterSpacing = 0.14.sp,
             ),
-            color = Color(0xFFE4B96D),
+            color = tint,
         )
     }
 }
 
-/** 旁白：无底色、无角色色，靠衬线字体和更松的字距回到「小说正文」。 */
+/** 旁白：无底色、无角色色，齐左排，靠衬线字体回到「小说正文」。 */
 @Composable
 private fun NarrationLine(text: String, base: TextStyle) {
     val codeBg = MaterialTheme.colorScheme.surfaceVariant
@@ -249,12 +273,11 @@ private fun NarrationLine(text: String, base: TextStyle) {
         annotated,
         style = base.copy(
             fontFamily = FontFamily.Serif,
+            fontWeight = FontWeight.Normal,
             fontSize = 16.sp,
-            lineHeight = 27.sp,
-            letterSpacing = 0.24.sp,
+            lineHeight = 26.sp,
         ),
         color = Palette.Fg2.copy(alpha = 0.92f),
-        modifier = Modifier.padding(start = 2.dp, end = 2.dp),
     )
 }
 
