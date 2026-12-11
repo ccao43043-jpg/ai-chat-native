@@ -25,6 +25,18 @@ class AutoCharServiceTest {
     // 模型按旧版协议回「【标题】正文」分段，不是 JSON
     private val characterReply = "【角色卡】\n- 姓名：阿澈\n- 身份：渔村守灯人\n【示例对白】\n阿澈：今晚风向不对。"
 
+    @Test fun batchGenerationRetainsAgencyEvenWithCustomSkills() {
+        val svc = service(null)
+        for (field in listOf("rules", "opening", "fewshot")) {
+            val scope = if (field == "fewshot") AutoChar.Scope.CHARACTER_ONLY else AutoChar.Scope.FULL
+            val prompt = svc.buildBatchPrompt(scope, "书店", "", null, "自定义文风", listOf(field), jobj())
+            assertTrue("自定义文风" in prompt && "亲历或被告知" in prompt && "实际事件支撑" in prompt)
+            assertTrue("玩家自行决定" in prompt)
+            if (field == "opening") assertTrue("留出回应空间" in prompt)
+            if (field == "fewshot") assertTrue("不替玩家说话" in prompt && "【开场白】" !in prompt)
+        }
+    }
+
     private fun service(reply: String?) = AutoCharService { _, _ -> reply }
 
     private fun templates(): List<PromptTemplate> = listOf(

@@ -81,11 +81,11 @@ internal fun RpMemoryPanelContent(
     androidx.compose.runtime.LaunchedEffect(store, key, reload) {
         doc = store?.load() ?: JsonObject(emptyMap())
     }
-    val rows = remember(doc, key) { RpMemoryOps.sorted(RpMemoryOps.entries(doc, key)) }
+    val rows = remember(doc, key, conv.messages) { RpMemoryOps.sorted(RpMemoryOps.currentEntries(doc, key, conv)) }
 
-    fun write(next: JsonObject) {
-        doc = next
-        if (store?.save(next) == false) onToast("写入失败：存储不可写")
+    fun write(transform: (JsonObject) -> JsonObject) {
+        val next = store?.update(transform)
+        if (next == null) onToast("写入失败：存储不可写") else doc = next
     }
 
     Column(Modifier.fillMaxWidth().heightIn(max = maxContentHeight).verticalScroll(rememberScrollState())) {
@@ -128,15 +128,15 @@ internal fun RpMemoryPanelContent(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     AssistChip(
-                        onClick = { write(RpMemoryOps.setPinned(doc, key, id, !pinned)) },
+                        onClick = { write { RpMemoryOps.setPinned(it, key, id, !pinned) } },
                         label = { Text(if (pinned) "已置顶" else "置顶", style = MaterialTheme.typography.labelSmall) },
                     )
                     AssistChip(
-                        onClick = { write(RpMemoryOps.setDisabled(doc, key, id, !disabled)) },
+                        onClick = { write { RpMemoryOps.setDisabled(it, key, id, !disabled) } },
                         label = { Text(if (disabled) "已停用" else "停用", style = MaterialTheme.typography.labelSmall) },
                     )
                     AssistChip(
-                        onClick = { write(RpMemoryOps.remove(doc, key, id)) },
+                        onClick = { write { RpMemoryOps.remove(it, key, id) } },
                         label = { Text("删除", style = MaterialTheme.typography.labelSmall) },
                     )
                 }

@@ -12,6 +12,7 @@ import com.aichat.app.net.ProviderRules
 import com.aichat.app.plugins.js.JObj
 import com.aichat.app.plugins.js.Js
 import com.aichat.app.plugins.rp.RpState
+import com.aichat.app.plugins.rp.RpHistory
 import com.aichat.app.ui.common.UiDeps
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -593,7 +594,7 @@ class ChatController(
         // 多版本时失败 / 空回复：JS applySnap(m, {}) 原位清空后重试；否则新开一个版本
         val path = if (failed) c.messages.take(i) + Versions.clearFields(m) else Versions.addVersion(c.messages, i)
         scope.launch {
-            val nc = c.copy(messages = path)
+            val nc = RpHistory.replace(c, path)
             save(nc, touch = true)
             val target = path[i]
             startStream(c.id, Streaming(c.id, path.take(i), null, liveId = target.id, prefix = target.copy(content = "", reasoning = null), startedAt = now())) {
@@ -629,9 +630,10 @@ class ChatController(
         val c = _state.value.conv ?: return false
         val m = c.messages.firstOrNull { it.id == msgId } ?: return false
         if (text == m.content) return true
+        if (isStreaming()) { toast("请先停止当前生成"); return false }
         if (m.role == Role.USER && text.isBlank() && m.images.isEmpty() && m.files.isEmpty()) { toast("消息不能为空"); return false }
         val nm = m.copy(content = text, extras = JsonObject(m.extras + ("edited" to JsonPrimitive(true)) - "rpSent"))
-        scope.launch { save(c.copy(messages = c.messages.map { if (it.id == msgId) nm else it }), touch = true); toast("已保存") }
+        scope.launch { save(RpHistory.replace(c, c.messages.map { if (it.id == msgId) nm else it }, edited = true), touch = true); toast("已保存") }
         return true
     }
 
@@ -655,7 +657,7 @@ class ChatController(
         val path = Versions.addVersion(c1.messages, i, JsonObject(init))
         val placeholder = Message(newId(), Role.ASSISTANT, "", now())
         scope.launch {
-            val nc = c1.copy(messages = path + placeholder)
+            val nc = RpHistory.replace(c1, path + placeholder)
             save(nc, touch = true)
             startStream(c.id, Streaming(c.id, path, null, liveId = placeholder.id, prefix = placeholder, startedAt = now())) {
                 deps.engine.regenerate(c.id, placeholder.id)
@@ -688,7 +690,7 @@ class ChatController(
         val path = Versions.select(c.messages, i, k)
         if (path === c.messages) return
         scope.launch {
-            save(c.copy(messages = path), touch = false)
+            save(RpHistory.replace(c, path), touch = false)
             val after = path.size - i - 1
             if (before > 0 || after > 0) toast("已切换到第 ${k + 1} 个版本" + if (after > 0) "，后面显示该版本的 $after 条对话" else "（该版本之后还没有对话）")
         }
@@ -708,7 +710,7 @@ class ChatController(
             val cur = _state.value.conv ?: return@Ask
             val j = cur.messages.indexOfFirst { it.id == msgId }; if (j < 0) return@Ask
             val c1 = if (later) markHistory(cur, "delete") else cur
-            scope.launch { save(c1.copy(messages = Versions.removeVersion(c1.messages, j, k)), touch = false); toast("已删除该版本") }
+            scope.launch { save(RpHistory.replace(c1, Versions.removeVersion(c1.messages, j, k)), touch = false); toast("已删除该版本") }
         }
     }
 
@@ -731,20 +733,7 @@ class ChatController(
         if (isStreaming()) return
         scope.launch {
             val kept = c.messages.filterNot { it.id == msgId }
-            // 旧版删消息时会按 sourceMsgId 回滚事实账本（rpmemory.pruneBySourceIds）：
-            // 保留没有任何出处的老条目；关闭它的新事实也被删掉时，旧事实重新打开。
-            val nextState = runCatching {
-                val st = com.aichat.app.plugins.rp.RpState.normalizeState(
-                    com.aichat.app.plugins.js.Js.fromJson(c.rpState) as? com.aichat.app.plugins.js.JObj
-                        ?: com.aichat.app.plugins.js.JObj()
-                )
-                val ledger = (st["ledger"] as? List<*>)?.mapNotNull { it as? com.aichat.app.plugins.js.JObj }
-                if (ledger != null) {
-                    st["ledger"] = com.aichat.app.plugins.rp.RpMemoryCore.pruneBySourceIds(ledger, kept.map { it.id }.toSet())
-                }
-                com.aichat.app.plugins.js.Js.toJson(st) as? JsonObject ?: c.rpState
-            }.getOrDefault(c.rpState)
-            save(c.copy(messages = kept, rpState = nextState), touch = true)
+            save(RpHistory.replace(c, kept, edited = true), touch = true)
         }
     }
 

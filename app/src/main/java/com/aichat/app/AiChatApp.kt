@@ -101,11 +101,12 @@ class AppGraph(app: Application) {
                 ask = { conv, prompt, model -> askModel(conv, prompt, model, com.aichat.app.domain.cost.BypassTask.SUMMARY) },
                 facts = { conv -> factsOf(conv) },
                 resolveImage = { ref -> blobs.dataUrl(ref) },
+                latest = { data.chats.load(it) },
             )
         },
         memory = { host ->
             // W2（B3 修复）：第三参此前被丢弃——summary_model 省钱档对记忆抽取完全无效；现在透传
-            com.aichat.app.plugins.rp.RpMemoryPlugin(host, data.rpMemory) { conv, prompt, model ->
+            com.aichat.app.plugins.rp.RpMemoryPlugin(host, data.rpMemory, latest = { data.chats.load(it) }) { conv, prompt, model ->
                 askModel(conv, prompt, model, com.aichat.app.domain.cost.BypassTask.MEMORY)
             }
         },
@@ -124,9 +125,11 @@ class AppGraph(app: Application) {
             conv.personaName?.takeIf { it.isNotEmpty() },
         )
         val bucket = data.rpMemory.load()[key] as? kotlinx.serialization.json.JsonObject
-        val ledger = (com.aichat.app.plugins.js.Js.fromJson(bucket?.get("ledger")) as? List<*>)
-            ?.mapNotNull { it as? com.aichat.app.plugins.js.JObj } ?: emptyList()
-        com.aichat.app.plugins.rp.RpMemoryCore.renderLedger(ledger)
+        val raw = com.aichat.app.plugins.js.Js.fromJson(bucket) as? com.aichat.app.plugins.js.JObj
+        if (raw == null || !plugins.isActive("rpmemory", data.settings.settings.value, conv)) ""
+        else com.aichat.app.plugins.rp.RpMemoryCore.renderLedger(
+            com.aichat.app.plugins.rp.RpEvidence(conv).ledger(raw)
+        )
     } catch (e: Throwable) {
         ""
     }

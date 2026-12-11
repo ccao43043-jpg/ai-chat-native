@@ -105,7 +105,7 @@ class DefaultChatEngine(
         val m = conv.messages[i]
         if (m.versions.size < 2) {
             if (i != conv.messages.lastIndex) return@channelFlow fail("较早的回复请先建新版本再重新生成")
-            val conv1 = conv.copy(messages = conv.messages.dropLast(1), updatedAt = now())
+            val conv1 = com.aichat.app.plugins.rp.RpHistory.replace(conv, conv.messages.dropLast(1)).copy(updatedAt = now())
             chats.save(conv1)                               // 旧消息先删并落盘，再走与 send 相同的流程（新 id）
             turn(conv1, botIndex = null, continuing = false)
         } else turn(conv, botIndex = i, continuing = false)
@@ -364,6 +364,9 @@ class DefaultChatEngine(
         if (bot.usage != null && status in 200..299) onUsage?.invoke(after, provider, ctx.model, bot, bot.usage!!)
         router?.afterResponse(ctx.model, routeSlug, ok, bot.usage, now() - startedAt, now())
         chats.save(after)
+        if (ok) plugins.plugins.filter { it.id in ctx.activePlugins }.forEach { plugin ->
+            runCatching { plugin.onTurnSaved(after, ctx.settings) }
+        }
         after
     }
 }

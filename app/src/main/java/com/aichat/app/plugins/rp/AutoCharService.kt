@@ -307,8 +307,10 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
         sb.append("5. 所有内容写成成品，不留 {{变量}}、「待定」或需要用户填写的空位。\n")
         if (ids.contains("character")) sb.append("6. 【角色卡】第一行写「- 姓名：xxx」，写具体可扮演的细节（身份、外貌、性格、说话方式、喜好禁忌、关系、动机）。\n")
         if (ids.contains("world")) sb.append("· 【世界观】写时代、地点、势力、规则，并写「- 主线剧情：」与「- 当前局势：」。\n")
-        if (ids.contains("fewshot")) sb.append("· 【示例对白】写 2–3 轮符合角色口吻的示例，用「角色名：台词」格式。\n")
-        if (ids.contains("opening")) sb.append("· 【开场白】写一段符合当前 RP 模板文风、以角色口吻展开的开场。\n")
+        sb.append("· 玩家自行决定行动、台词、情绪与承诺。NPC 只知道亲历或被告知的事，不能读取玩家内心或秘密。关系变化必须有实际事件支撑。\n")
+        if ("rules" in ids) sb.append("· 把以上三条边界写入本批的 RP 规则。\n")
+        if ("fewshot" in ids) sb.append("· 【示例对白】用「角色名：台词」格式写 2–3 句角色本人的反应，不替玩家说话，不虚构已建立的关系。\n")
+        if ("opening" in ids) sb.append("· 【开场白】以角色口吻展现场景和在场人物，不代写玩家动作或预设玩家决定，留出回应空间。\n")
 
         val pt = priorText(prior)
         if (pt.isNotEmpty()) sb.append("\n【已经写好的设定（保持一致，不要重复）】\n").append(pt).append("\n")

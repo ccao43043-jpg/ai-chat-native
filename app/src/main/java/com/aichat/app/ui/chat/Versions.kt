@@ -3,6 +3,7 @@ package com.aichat.app.ui.chat
 import com.aichat.app.domain.model.Message
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * 回复版本 / 对话分支（versions.js 的 Kotlin 移植，不可变实现）。
@@ -28,7 +29,8 @@ object Versions {
     fun addVersion(msgs: List<Message>, i: Int, init: JsonObject = JsonObject(emptyMap())): List<Message> {
         val s = stash(msgs, i)
         val vs = s.versions + null
-        val m = MessageJson.withFields(s, init).copy(versions = vs, vi = vs.size - 1)
+        val data = JsonObject(init + ("rpVariant" to JsonPrimitive(java.util.UUID.randomUUID().toString())))
+        val m = MessageJson.withFields(s, data).copy(versions = vs, vi = vs.size - 1)
         return msgs.take(i) + m
     }
 
@@ -70,14 +72,22 @@ object Versions {
         if (n < 2 || k < 0 || k >= n) return msgs
         val out = if (k == index(m0)) select(msgs, i, if (k > 0) k - 1 else 1) else msgs
         val m = out[i]
-        val vs = m.versions.toMutableList().also { it.removeAt(k) }
+        // A version index can shift when an earlier candidate is removed. Preserve legacy identities.
+        val vs = m.versions.mapIndexed { j, snapshot ->
+            if (snapshot == null || j <= k || "rpVariant" in snapshot) snapshot
+            else JsonObject(snapshot + ("rpVariant" to JsonPrimitive(j.toString())))
+        }.toMutableList().also { it.removeAt(k) }
         val vi = if (m.vi > k) m.vi - 1 else m.vi
-        return out.take(i) + normalize(m.copy(versions = vs, vi = vi)) + out.drop(i + 1)
+        return out.take(i) + normalize(preserveIdentity(m, vi).copy(versions = vs, vi = vi)) + out.drop(i + 1)
     }
+
+    private fun preserveIdentity(m: Message, nextIndex: Int): Message =
+        if (m.vi == nextIndex || "rpVariant" in m.extras) m
+        else m.copy(extras = JsonObject(m.extras + ("rpVariant" to JsonPrimitive(m.vi.toString()))))
 
     /** 只保留当前版本（丢弃其他版本和它们的分支） */
     fun keepOnly(msgs: List<Message>, i: Int): List<Message> =
-        msgs.toMutableList().also { it[i] = it[i].copy(versions = emptyList(), vi = 0) }
+        msgs.toMutableList().also { it[i] = preserveIdentity(it[i], 0).copy(versions = emptyList(), vi = 0) }
 
     /** 单个版本的内容（预览用） */
     fun versionContent(m: Message, k: Int): String =

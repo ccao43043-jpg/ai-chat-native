@@ -31,7 +31,7 @@ class DeepSeekRpStylePlugin(
         else -> ""
     }
 
-    private fun isRoleplay(conv: Conversation): Boolean {
+    internal fun isRoleplay(conv: Conversation): Boolean {
         if (conv.templateId == "t-rp-cardgen") return false
         val template = templates().firstOrNull { it.id == conv.templateId }
         val templateData = template?.let { listOf(jobj("id" to it.id, "tags" to it.tags, "skill" to it.skill)) }
@@ -66,13 +66,16 @@ class DeepSeekRpStylePlugin(
         private val placeholderLine = Regex("(?m)^[ \\t]*(?:-[ \\t]*)?(?:[^{}\\r\\n：:]+[：:][ \\t]*)?\\{\\{[^{}\\r\\n]+\\}\\}[ \\t]*$")
         private val modelId = Regex("(?:deepseek-[a-z0-9][a-z0-9._-]*|deepseek(?:-ai)?/[a-z0-9][a-z0-9._-]*)")
         private const val APPLIED = "deepSeekRpStyleApplied"
-        internal const val STYLE_PROMPT = "【RP 对话风格】\n按角色卡和示例对白写角色的用词、句长和反应。先接对方最后一句话或刚做的动作。闲聊可以只回一句或做一个动作，重要场景可展开。让细节表现情绪，少解释动机、总结关系或用问题收尾。角色只知道自己能知道的事，用户决定自己角色的台词、动作与感受。角色卡和当前场景明确要求的叙事方式优先。"
+        internal const val BOUNDARIES = "【RP 场景】只接续当前分支的时间、地点和在场人物。玩家自己决定台词、行动、感受与承诺。NPC 只凭亲历或明确获知的信息回应，不能读取旁白里的私密信息。传闻与推测不是事实。关系变化要有具体事件支撑，尊重拒绝。玩家明确纠正设定时采用修正，不复述规则。"
+        internal const val STYLE_PROMPT = "【RP 对话风格】\n按角色卡和示例对白写角色的用词、句长和反应。先接对方最后一句话或刚做的动作。闲聊可以只回一句或做一个动作，重要场景可展开。让细节表现情绪，少总结或用问题收尾。\n" + BOUNDARIES
 
         internal fun isDeepSeek(model: String): Boolean =
             modelId.matches(model.trim().substringBefore(':').lowercase(Locale.ROOT))
 
         /** Keep the RP state's baseline tied to the user's prompt, including when the switch changes. */
         internal fun originalSystemPrompt(ctx: RequestContext): String = when {
+            ctx.meta["rpGuardApplied"] == JsonPrimitive(true) ->
+                if (ctx.systemPrompt == BOUNDARIES) "" else ctx.systemPrompt.removeSuffix("\n\n" + BOUNDARIES)
             ctx.meta[APPLIED] != JsonPrimitive(true) -> ctx.systemPrompt
             ctx.systemPrompt == STYLE_PROMPT -> ""
             else -> ctx.systemPrompt.removeSuffix("\n\n" + STYLE_PROMPT)

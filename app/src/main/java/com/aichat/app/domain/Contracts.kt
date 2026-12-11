@@ -228,6 +228,8 @@ interface ChatPlugin {
     fun onResponseUsage(usage: Usage, ctx: RequestContext) {}
     /** 可返回更新后的对话（章节、affect、ledger、插件状态写入 conv.extras.plugins / rpState） */
     fun onAfterResponse(result: TurnResult, ctx: RequestContext): Conversation? = null
+    /** Successful response, after all plugins and durable conversation write. */
+    fun onTurnSaved(conv: Conversation, settings: AppSettings) {}
     fun messageBadges(msg: Message, conv: Conversation): List<Badge> = emptyList()
     fun headerBadges(conv: Conversation): List<Badge> = emptyList()
     fun messageState(msg: Message, conv: Conversation): MessageState? = null

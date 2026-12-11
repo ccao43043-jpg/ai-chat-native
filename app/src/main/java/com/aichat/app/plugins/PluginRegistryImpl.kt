@@ -3,6 +3,7 @@ package com.aichat.app.plugins
 import com.aichat.app.domain.*
 import com.aichat.app.domain.model.*
 import com.aichat.app.plugins.cache.CachePolicy
+import com.aichat.app.plugins.rp.DeepSeekRpStylePlugin
 import com.aichat.app.plugins.js.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +30,7 @@ class PluginRegistryImpl(
     @Volatile private var context: PluginContext? = null
     /** 契约变更 #i：ChatEngine 每轮发送前绑定；插件 notify 的文字经它变成 StreamEvent.Notice */
     override fun attach(context: PluginContext) { this.context = context }
+    private var rpDetector: DeepSeekRpStylePlugin? = null
     private val list = mutableListOf<ChatPlugin>()
     override val plugins: List<ChatPlugin> get() = list.toList()
     private val _errors = MutableStateFlow<List<JsonObject>>(emptyList())
@@ -103,6 +105,13 @@ class PluginRegistryImpl(
         try {
             val act = active(ctx.settings, ctx.conv)
             var cur = ctx.copy(activePlugins = act.map { it.id })
+            // For other models use the same RP detection without imposing a DeepSeek writing style.
+            val guard = DeepSeekRpStylePlugin.BOUNDARIES
+            if (!DeepSeekRpStylePlugin.isDeepSeek(ctx.model) && rpDetector?.isRoleplay(ctx.conv) == true &&
+                guard !in ctx.systemPrompt) {
+                cur = cur.copy(systemPrompt = listOf(ctx.systemPrompt, guard).filter { it.isNotEmpty() }.joinToString("\n\n"),
+                    meta = JsonObject(cur.meta + ("rpGuardApplied" to JsonPrimitive(true))))
+            }
             // 一槽一主（PLAN-CONTEXT-ARCH §3.2）：先把声明收上来，冲突只记账不改请求
             val slots = SlotRegistry()
             for (p in act) {
@@ -272,7 +281,7 @@ class PluginRegistryImpl(
             val reg = PluginRegistryImpl(clock)
             val impls: MutableMap<String, (PluginHost) -> ChatPlugin> = LinkedHashMap()
             if (knowledge != null) impls["knowledge"] = knowledge
-            impls["deepseek-rp-style"] = { _ -> com.aichat.app.plugins.rp.DeepSeekRpStylePlugin(templates) }
+            impls["deepseek-rp-style"] = { _ -> DeepSeekRpStylePlugin(templates).also { reg.rpDetector = it } }
             // rpcache：只有对话真的填过 RP 块时才自动生效（autoActive），普通对话请求逐字节不变
             // 传了 rpcache 就用带 ask 的版本（能生成章节摘要）；否则只做裁剪
             impls["rpcache"] = rpcache ?: { h -> com.aichat.app.plugins.rp.RpCachePlugin(h) }

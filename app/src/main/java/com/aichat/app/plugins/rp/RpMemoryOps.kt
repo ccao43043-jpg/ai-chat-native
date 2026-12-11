@@ -1,5 +1,8 @@
 package com.aichat.app.plugins.rp
 
+import com.aichat.app.domain.model.Conversation
+import com.aichat.app.plugins.js.Js
+import com.aichat.app.plugins.js.JObj
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -26,6 +29,12 @@ object RpMemoryOps {
 
     fun entries(doc: JsonObject, key: String): List<JsonObject> =
         (doc(doc, key)["entries"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
+
+    fun currentEntries(doc: JsonObject, key: String, conv: Conversation): List<JsonObject> {
+        val rows = entries(doc, key)
+        val entries = rows.mapNotNull { Js.fromJson(it) as? JObj }
+        return RpEvidence(conv).visible(entries).map { Js.toJson(it) as JsonObject }
+    }
 
     /** 按 seq 升序（旧版渲染顺序）；没有 seq 的排最后。 */
     fun sorted(entries: List<JsonObject>): List<JsonObject> = entries.sortedBy { e ->
@@ -66,6 +75,9 @@ object RpMemoryOps {
         if (left.size == list.size) return doc
         val nb = LinkedHashMap(bucket)
         nb["entries"] = JsonArray(left)
+        (bucket["ledger"] as? JsonArray)?.let { facts ->
+            nb["ledger"] = JsonArray(facts.filterNot { (it as? JsonObject)?.get("entryId") == JsonPrimitive(id) })
+        }
         val out = LinkedHashMap(doc)
         out[key] = JsonObject(nb)
         return JsonObject(out)

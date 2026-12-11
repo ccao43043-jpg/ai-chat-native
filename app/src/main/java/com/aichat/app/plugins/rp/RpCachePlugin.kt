@@ -51,6 +51,7 @@ class RpCachePlugin @Suppress("UNUSED_PARAMETER") constructor(
     private val facts: ((Conversation) -> String)? = null,
     /** B：img:<sha1> → data: 解析（AppGraph 注入 BlobStore）；null = 原样使用（纯 data: 时代行为不变） */
     private val resolveImage: ((String) -> String?)? = null,
+    private val latest: (suspend (String) -> Conversation?)? = null,
 ) : ChatPlugin {
 
     override val id: String get() = "rpcache"
@@ -335,6 +336,13 @@ class RpCachePlugin @Suppress("UNUSED_PARAMETER") constructor(
     suspend fun summarizeNow(conv: Conversation, settings: AppSettings, merge: Boolean): Result<ManualChapter> =
         runCatching {
             val a = ask ?: throw IllegalStateException("没有可用的服务商或模型")
+            suspend fun ensureCurrent() {
+                val read = latest ?: return
+                val fresh = read(conv.id)
+                check(fresh != null && fresh.rpState == conv.rpState && RpEvidence.stamp(conv) == RpEvidence.stamp(fresh)) {
+                    "对话已变化，已丢弃旧摘要"
+                }
+            }
             val st = RpState.normalizeState(Js.fromJson(conv.rpState) as? JObj ?: JObj())
             val items = conv.messages
                 .filter { it.error == null && it.extras["imageGen"] == null && it.extras["pending"] == null }
@@ -345,6 +353,7 @@ class RpCachePlugin @Suppress("UNUSED_PARAMETER") constructor(
                 if (chapters.size < 2) throw IllegalStateException("只有 ${chapters.size} 章，不需要合并")
                 val prompt = RpChapterCore.buildConsolidatePrompt(chapters, emptyList(), RpCacheCore.memoryText(st).ifEmpty { null })
                 val text = a(conv, prompt, summaryModel(st)) ?: throw IllegalStateException("模型没有返回内容")
+                ensureCurrent()
                 val r = RpChapterCore.consolidate(
                     st = st,
                     content = text,
@@ -364,6 +373,7 @@ class RpCachePlugin @Suppress("UNUSED_PARAMETER") constructor(
                     RpCacheCore.chaptersOf(st), p.batch, RpCacheCore.memoryText(st).ifEmpty { null },
                 )
                 val text = a(conv, prompt, summaryModel(st)) ?: throw IllegalStateException("模型没有返回内容")
+                ensureCurrent()
                 val next = commit(st, p, text, source = "manual") ?: throw IllegalStateException("摘要未通过质量检查（八分区不全或内容太短），已丢弃")
                 ManualChapter(next, Js.str((RpCacheCore.chaptersOf(next).lastOrNull())?.get("no")).toIntOrNull() ?: 0, false)
             }

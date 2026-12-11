@@ -13,6 +13,7 @@ object RetrievalCore {
     class Index(
         val df: HashMap<String, Int>, val postings: HashMap<String, MutableList<Any?>>, val len: HashMap<String, HashMap<String, Int>>,
         val avgLen: HashMap<String, Double>, val tf: HashMap<String, HashMap<String, HashMap<String, Int>>>, val n: Int, val sig: String, val fields: List<String>,
+        internal val indexedText: List<List<String>> = emptyList(),
     )
 
     fun lower(s: String): String = s.lowercase(Locale.ROOT)
@@ -45,13 +46,16 @@ object RetrievalCore {
         val fs = if (!fields.isNullOrEmpty()) fields else listOf("text")
         val ds = docs ?: emptyList()
         val sig = ds.joinToString("|") { Js.str(it["id"].let { v -> if (v == null && !it.containsKey("id")) Undefined else v }) + ":" + Js.str(Js.or(it["updatedAt"], 0.0)) } + "#" + fs.joinToString(",")
-        if (prev != null && prev.sig == sig) return prev
-        val idx = Index(HashMap(), HashMap(), HashMap(), HashMap(), HashMap(), ds.size, sig, fs)
+        // Same-millisecond corrections and imported documents can reuse both id and timestamp.
+        // Compare the actual indexed fields as well, never mutable references to the original entries.
+        val text = ds.map { doc -> fs.map { f -> fieldText(doc[f]).let { if (Js.truthy(it)) Js.str(it) else "" } } }
+        if (prev != null && prev.sig == sig && prev.indexedText == text) return prev
+        val idx = Index(HashMap(), HashMap(), HashMap(), HashMap(), HashMap(), ds.size, sig, fs, text)
         val sum = HashMap<String, Int>(); fs.forEach { sum[it] = 0 }
-        for (d in ds) {
+        for ((i, d) in ds.withIndex()) {
             val id = Js.str(d["id"]); val tf = HashMap<String, HashMap<String, Int>>(); val seen = LinkedHashSet<String>(); idx.len[id] = HashMap()
-            for (f in fs) {
-                val arr = grams(fieldText(d[f]))
+            for ((j, f) in fs.withIndex()) {
+                val arr = grams(text[i][j])
                 idx.len[id]!![f] = arr.size; sum[f] = sum[f]!! + arr.size; val m = HashMap<String, Int>(); tf[f] = m
                 arr.forEach { t -> m[t] = (m[t] ?: 0) + 1; seen += t }
             }

@@ -15,28 +15,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.JsonElement
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 
-/**
- * 结构化记忆（rpmemory.js 的插件层）。
- *
- * 与 JS 一致的三个行为：
- * 1. **注入只改最后一条 user 消息**，不动 system、不动历史 → 缓存前缀不受影响；
- * 2. 每 `interval` 个用户回合自动提取一次，**失败也推进 lastTurn**（避免每轮重试烧钱，可手动重试）；
- * 3. 提取结果按 `charKey` 存一份（有角色卡时跨对话共享，否则按对话隔离）。
- *
- * 与 JS 的已知差异（都在注释里标了 WHY）：
- * - `lastTurn` 存在记忆文件里，而不是 `conv.extras.plugins`：插件层拿不到「写回会话」的时机，
- *   存文件更简单也不丢；代价是同一对话在两个设备上会各算各的（旧版也一样，因为写在 conv 里）。
- * - 提取是 fire-and-forget 的 `CoroutineScope`，没有 `host.isCurrent(conv)` 那种「还在看这个对话」判断；
- *   提取完写的是文件，不刷新 UI，所以没有可见影响。
- */
+/** 按当前采用路径筛选记忆；新提取的剧情按会话隔离，既有手工角色资料仍可共享。 */
 class RpMemoryPlugin(
     private val host: PluginHost,
     private val store: JsonDocStore,
+    private val latest: (suspend (String) -> Conversation?)? = null,
     /** 用「当前模型」跑一次抽取请求；返回 null 表示没有可用服务商/失败。 */
     private val ask: suspend (Conversation, String, String?) -> String?,
 ) : ChatPlugin {
@@ -52,14 +38,13 @@ class RpMemoryPlugin(
     override fun slots(): List<Slot> = listOf(Slot.S3_RECALL)
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val mutex = Mutex()
     private val running = HashSet<String>()
 
     override suspend fun onBeforeRequest(ctx: RequestContext, status: (String?) -> Unit): RequestContext {
         val idx = ctx.messages.indexOfLast { it.role == Role.USER }
         if (idx < 0) return ctx
         val bucket = bucketOf(charKey(ctx.conv)) ?: return ctx
-        val entries = entriesOf(bucket)
+        val entries = RpEvidence(ctx.conv).visible(entriesOf(bucket))
         if (entries.isEmpty()) return ctx
 
         val cfg = cfgOf(ctx.settings)
@@ -113,14 +98,25 @@ class RpMemoryPlugin(
     }
 
     override fun onAfterResponse(result: com.aichat.app.domain.TurnResult, ctx: RequestContext): Conversation? {
-        if (!result.ok) return null
-        val conv = ctx.conv
-        val cfg = cfgOf(ctx.settings)
-        val bucket = bucketOf(charKey(conv)) ?: return null
-        val lastTurn = (bucket["lastTurn"] as? Number)?.toInt() ?: 0
-        if (!RpMemoryCore.shouldExtract(userTurns(conv), lastTurn, cfg.interval)) return null
-        scope.launch { extract(conv, ctx.settings, manual = false) }
+        // With a repository, wait for the final (affect-stripped) response to be saved.
+        if (latest == null && result.ok) schedule(ctx.conv, ctx.settings)
         return null
+    }
+
+    override fun onTurnSaved(conv: Conversation, settings: AppSettings) {
+        if (latest != null) schedule(conv, settings)
+    }
+
+    private fun schedule(conv: Conversation, settings: AppSettings) {
+        val cfg = cfgOf(settings)
+        val bucket = bucketOf(charKey(conv)) ?: jobj()
+        val cursor = (bucket["cursors"] as? Map<*, *>)?.get(conv.id) as? Map<*, *> ?: bucket
+        val previous = (cursor["lastTurn"] as? Number)?.toInt() ?: 0
+        val current = RpEvidence(conv)
+        val lastTurn = if (current.accepts(cursor["lastProof"] as? String)) previous else 0
+        if (RpMemoryCore.shouldExtract(userTurns(conv), lastTurn, cfg.interval)) {
+            scope.launch { extract(conv, settings, manual = false) }
+        }
     }
 
     /** 立即提取（面板「立即提取」用）。返回 `(added, merged)`；`skipped` 表示已有一次在跑。 */
@@ -130,65 +126,67 @@ class RpMemoryPlugin(
     /** 提取一次；返回 (added, merged)。JS 的 extract() 等价物。 */
     private suspend fun extract(conv: Conversation, settings: AppSettings, manual: Boolean): Pair<Int, Int>? {
         val key = charKey(conv)
+        val proof = RpEvidence.stamp(conv)
+        val turns = userTurns(conv)
+        val snapshot = store.load()[key]
+        suspend fun current(): Boolean {
+            val read = latest ?: return true
+            val fresh = read(conv.id) ?: return false
+            return charKey(fresh) == key && RpEvidence.matches(fresh, proof)
+        }
+        fun save(items: List<JObj>, error: String = ""): Pair<Int, Int> {
+            var counts = 0 to 0
+            val saved = store.update { doc ->
+                // A manual removal, disable or pin while awaiting the model wins over extraction.
+                if (doc[key] != snapshot) return@update doc
+                val bucket = Js.fromJson(doc[key]) as? JObj ?: jobj()
+                val now = System.currentTimeMillis()
+                if (items.isNotEmpty()) {
+                    counts = RpEvidence(conv).append(bucket, window(conv, settings), items, now, turns, manual)
+                }
+                bucket["lastTurn"] = turns
+                bucket["lastProof"] = proof
+                if (!conv.personaName.isNullOrEmpty()) {
+                    val cursors = bucket["cursors"] as? JObj ?: jobj()
+                    cursors[conv.id] = jobj("lastTurn" to turns, "lastProof" to proof)
+                    bucket["cursors"] = cursors
+                }
+                bucket["lastAt"] = now
+                bucket["lastError"] = error
+                JsonObject(doc + (key to Js.toJson(bucket)))
+            }
+            checkNotNull(saved) { "记忆写入失败" }
+            return counts
+        }
         synchronized(running) { if (!running.add(key)) return null }
         try {
-            val cfg = cfgOf(settings)
-            val bucket = bucketOf(key) ?: jobj()
-            val entries = entriesOf(bucket)
-            val msgs = conv.messages
-                .filter { (it.role == Role.USER || it.role == Role.ASSISTANT) && it.error == null && !Js.truthy(it.extras["pending"]) }
-                .takeLast(cfg.window * 2)
-            if (msgs.isEmpty()) return 0 to 0
-
-            val prompt = RpMemoryCore.buildExtractPrompt(
-                msgs.map { m -> m.extras.toMutableMap() + mapOf("role" to m.role.wire, "content" to m.content) },
-                entries,
+            val msgs = window(conv, settings)
+            if (msgs.isEmpty() || !current()) return 0 to 0
+            val bucket = Js.fromJson(snapshot) as? JObj ?: jobj()
+            val entries = RpEvidence(conv).visible(entriesOf(bucket)).filter { it["disabled"] != true && it["supersededBy"] == null }
+            val prompt = RpMemoryCore.evidencePrompt(
+                msgs.map { (_, m) -> jobj("role" to m.role.wire, "content" to m.content) }, entries,
             )
-            // W2（B3 修复）：此前这里第三参传 null、注入处又把参数丢弃——summary_model 省钱档对记忆无效。
-            // 现在从 RP 设置读 summary_model 传下去（空 = 走主模型，与摘要同口径）。
             val rpSettings = Js.fromJson(conv.rpState) as? JObj
             val summaryModel = ((rpSettings?.get("settings") as? JObj)?.get("summary_model"))
                 ?.let { Js.str(it) }?.ifEmpty { null }
             val raw = ask(conv, prompt, summaryModel) ?: throw IllegalStateException("没有可用的服务商或模型")
-            val items = RpMemoryCore.parseExtraction(raw)
-            val turns = userTurns(conv)
-            val ledgerIn = (bucket["ledger"] as? List<*>)?.mapNotNull { it as? JObj }
-            val res = RpMemoryCore.mergeEntries(entries, items, System.currentTimeMillis(), if (manual) "manual" else "auto", jobj("turn" to turns, "ledger" to ledgerIn))
-            val merged = res.list
-
-            mutex.withLock {
-                val all = store.load().toMutableMap()
-                all[key] = Js.toJson(
-                    jobj(
-                        "entries" to merged,
-                        "lastTurn" to turns,
-                        "lastAt" to System.currentTimeMillis(),
-                        "lastError" to "",
-                        "ledger" to (res.ledger ?: ledgerIn),
-                    )
-                )
-                store.save(JsonObject(all))
-            }
-            // host.notify 只做提示；自动提取不打扰用户（与 JS 的 host.refresh 等价物是「下次读文件」）
-            return res.added to res.merged
-        } catch (e: Throwable) {
-            // 失败也推进 lastTurn：否则每一轮都会重试，等于每轮多烧一次钱（JS 注释同此）
-            runCatching {
-                mutex.withLock {
-                    val b = bucketOf(key) ?: jobj()
-                    b["lastTurn"] = userTurns(conv)
-                    b["lastError"] = e.message ?: e.toString()
-                    val all = store.load().toMutableMap()
-                    all[key] = Js.toJson(b)
-                    store.save(JsonObject(all))
-                }
-            }
+            if (!current()) return 0 to 0
+            return save(RpMemoryCore.parseExtraction(raw))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Back off only on the path that actually failed.
+            runCatching { if (current()) save(emptyList(), e.message ?: "提取失败") }
             if (manual) throw e
             return null
         } finally {
             synchronized(running) { running.remove(key) }
         }
     }
+
+    private fun window(conv: Conversation, settings: AppSettings) =
+        conv.messages.withIndex().filter { RpEvidence.usable(it.value) }.takeLast(cfgOf(settings).window * 2)
 
     private fun cfgOf(settings: AppSettings) = RpMemoryCore.settingsOf(host.config(settings, id))
 
@@ -218,8 +216,5 @@ class RpMemoryPlugin(
     private fun userTurns(conv: Conversation): Int =
         conv.messages.count { it.role == Role.USER && it.error == null }
 
-    private fun JsonObject.toMutableJObj(): JObj = Js.fromJson(this) as? JObj ?: JObj()
 
-    @Suppress("unused")
-    private fun unusedJsonElement(): JsonElement = JsonObject(emptyMap())
 }

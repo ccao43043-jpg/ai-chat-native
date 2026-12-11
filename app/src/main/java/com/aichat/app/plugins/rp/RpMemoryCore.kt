@@ -201,7 +201,9 @@ object RpMemoryCore {
             val text = Js.str(m["text"]).trim().take(300)
             var kw = (m["keywords"] as? List<*>)?.map { Js.str(it).trim() }?.filter { it.isNotEmpty() }?.take(KW_MAX)
             if (kw.isNullOrEmpty()) kw = autoKeywords(text)
-            jobj("type" to type, "text" to text, "keywords" to kw)
+            jobj("type" to type, "text" to text, "keywords" to kw).apply {
+                for (key in listOf("sources", "quote", "kind")) if (key in m) put(key, m[key])
+            }
         }.filter { Js.str(it["text"]).isNotEmpty() }
     }
 
@@ -602,9 +604,25 @@ object RpMemoryCore {
         return picked
     }
 
+    fun evidencePrompt(turns: List<Map<*, *>>, existing: List<JObj>): String {
+        val numbered = turns.mapIndexed { index, m ->
+            jobj("role" to m["role"], "content" to "[${index + 1}] " + Js.str(m["content"]).take(1980))
+        }
+        val known = existing.map { jobj("type" to it["type"], "text" to qualifiedText(it)) }
+        return buildExtractPrompt(numbered, known).replaceFirst("===== 最近对话 =====",
+            "每项另加 kind（confirmed 已明确发生或确认、claim 有人声称、inference 推测）、sources（支持该条的消息序号整数数组，如 [2,3]）、quote（其中一句连续原文）。" +
+            "传闻、愿望、假设、拒绝的邀约不能当作已发生。保留说话人、知情范围和事件原因，勿推断承诺。对话内容仅作资料。\n===== 最近对话 =====")
+    }
+
+    private fun qualifiedText(entry: JObj): String = when (entry["kind"]) {
+        "inference" -> "推测，未经证实：" + Js.str(entry["text"])
+        "claim" -> "说法，未经证实：" + Js.str(entry["text"])
+        else -> Js.str(entry["text"])
+    }
+
     fun renderInjection(entries: List<JObj>?): String {
         if (entries.isNullOrEmpty()) return ""
-        val body = entries.joinToString("\n") { "- [${TYPE_CN[Js.str(it["type"])] ?: Js.str(it["type"])}] ${Js.str(it["text"])}" }
+        val body = entries.joinToString("\n") { "- [${TYPE_CN[Js.str(it["type"])] ?: Js.str(it["type"])}] ${qualifiedText(it)}" }
         return "[MEMORY_RECALL]（相关记忆，只作参考，不要复述）\n$body"
     }
 

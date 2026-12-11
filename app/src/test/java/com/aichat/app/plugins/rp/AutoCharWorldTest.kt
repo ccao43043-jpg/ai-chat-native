@@ -166,4 +166,64 @@ class AutoCharWorldTest {
         val c = worldConv("world" to worldText, "character" to "- 姓名：阿岚")
         assertFalse(AutoChar.shouldOffer(c, emptyList(), jobj("autoCharMode" to "auto")))
     }
+
+    // ---------- 有界 RP：生成出来的规则与开场白不能替玩家做主 ----------
+
+    @Test
+    fun fullPromptRequiresRulesToKeepAgencyKnowledgeAndEvidence() {
+        val p = AutoChar.buildPrompt("我想玩一个海边渔村的故事", null, null)
+        // 三条边界必须落在【RP规则】上，而不是只写一句「尊重玩家」
+        assertTrue(p.contains("7. 【RP规则】必须写死三条边界"))
+        assertTrue(p.contains("玩家只控制自己的角色，NPC 不得替玩家决定行动、台词、情绪或承诺"))
+        assertTrue(p.contains("NPC 只知道自己的经历与立场"))
+        assertTrue(p.contains("关系（信任、亲密、敌意）的变化必须有已经发生的事件或证据支撑"))
+    }
+
+    @Test
+    fun fullPromptOpeningLeavesRoomForThePlayerToAct() {
+        val p = AutoChar.buildPrompt("我想玩一个海边渔村的故事", null, null)
+        assertTrue(p.contains("8. 【开场白】只把场景和在场 NPC 摆到玩家面前"))
+        assertTrue(p.contains("不替玩家行动、不替玩家说话、不预设玩家的情绪与决定"))
+        assertTrue(p.contains("也不把玩家提前绑到任何承诺、约定或关系上"))
+    }
+
+    @Test
+    fun fullPromptKeepsUserInputAndEightSectionFormat() {
+        val p = AutoChar.buildPrompt("我想玩一个海边渔村的故事", null, null)
+        // 八段格式顺序不变，新增要求插在格式清单之前
+        assertEquals("【世界观】\n【角色卡】\n【RP规则】\n【输出格式】\n【示例对白】\n【禁止事项】\n【写作风格】\n【开场白】", AutoChar.FORMAT)
+        assertTrue(p.contains("\n" + AutoChar.FORMAT + "\n\n【用户首条消息】"))
+        // 用户输入原样留在最后，没有被改写或截断
+        assertTrue(p.endsWith("【用户首条消息】\n我想玩一个海边渔村的故事"))
+    }
+
+    @Test
+    fun boundedRequirementsSurviveASkillOverride() {
+        val p = AutoChar.buildPrompt("我想玩一个海边渔村的故事", null, "自定义规则：写得短一点")
+        assertTrue(p.startsWith("自定义规则：写得短一点"))
+        assertTrue(p.contains("玩家只控制自己的角色"))
+        assertTrue(p.contains("不把玩家提前绑到任何承诺"))
+    }
+
+    @Test
+    fun characterPromptBoundsTheFewshotWithoutAddingARulesBlock() {
+        val p = AutoChar.buildCharacterPrompt("我想当灯塔看守人的女儿", null, AutoChar.WorldContext(world = worldText), null)
+        // 边界只能靠【示例对白】示范，不能另写规则段
+        assertTrue(p.contains("7. 【示例对白】写 2–4 句这个角色自己的台词与动作"))
+        assertTrue(p.contains("不替玩家说话、不写玩家的行动与情绪"))
+        assertTrue(p.contains("这些边界只用对白示范，不要另写一段规则、也不要改动世界设定"))
+        // 全量作用域才该有的规则/开场白要求没有漏进角色提示词
+        assertFalse(p.contains("7. 【RP规则】"))
+        assertFalse(p.contains("8. 【开场白】"))
+        // 世界仍然只读、用户输入仍然原样带上
+        assertTrue(p.contains("【已有世界设定（只读，不要改写，也不要复述）】\n" + worldText))
+        assertTrue(p.endsWith("【用户首条消息】\n我想当灯塔看守人的女儿"))
+    }
+
+    @Test
+    fun characterPromptStillAsksForExactlyTwoSections() {
+        val p = AutoChar.buildCharacterPrompt("我想当灯塔看守人的女儿", null, AutoChar.WorldContext(world = worldText), null)
+        assertEquals("【角色卡】\n【示例对白】", AutoChar.FORMAT_CHARACTER)
+        assertTrue(p.contains("1. 只输出两段，按顺序，标题字面完全一致、各占一行：\n" + AutoChar.FORMAT_CHARACTER))
+    }
 }

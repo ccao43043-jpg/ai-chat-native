@@ -80,6 +80,20 @@ class KnowledgeRetrievalEvalTest {
     }
 
     @Test
+    fun sameTimestampCorrectionsInvalidateCachedTerms() {
+        val row = jobj("id" to "e3", "updatedAt" to 123.0, "keywords" to listOf("红叶"), "content" to "旧址")
+        val fields = listOf("keywords", "content")
+        val before = RetrievalCore.buildIndex(listOf(row), fields)
+        assertTrue(before === RetrievalCore.buildIndex(listOf(row), fields, before))
+        row["keywords"] = listOf("绿茶")
+        val revised = RetrievalCore.buildIndex(listOf(row), fields, before)
+        assertTrue("绿茶" in revised.df && "红叶" !in revised.df)
+        row["content"] = "新址"
+        val shifted = RetrievalCore.buildIndex(listOf(row), fields, revised)
+        assertTrue("新址" in shifted.df && "旧址" !in shifted.df)
+    }
+
+    @Test
     fun keywordsBridgeClosesLexicalGap() {
         // 「检索体检」功能的机制验收（改进方案 §4.5.2 配套）：
         // 给 e3 补上口语问法关键词（等价于编辑对话框的「存为别名」），闭港例从不可达变 top1。

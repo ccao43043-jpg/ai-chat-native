@@ -277,7 +277,13 @@ class FileUsageRepository(private val fs: FileStore) : UsageRepository {
 class JsonDocStore(private val fs: FileStore, val name: String) {
     private val store = StoreJs.of(fs)
     fun load(): JsonObject = (store.json(name) as? JsonObject) ?: EmptyJson
-    fun save(doc: JsonObject): Boolean = store.putJson(name, doc)
+    @Synchronized fun save(doc: JsonObject): Boolean = store.putJson(name, doc)
+
+    @Synchronized fun update(transform: (JsonObject) -> JsonObject): JsonObject? {
+        val current = load()
+        val next = transform(current)
+        return if (current == next || save(next)) next else null
+    }
 }
 
 /** knowledge_world_<worldId>.json（C 的 KnowledgeService 经它读写；normalizeDoc 归 C） */
