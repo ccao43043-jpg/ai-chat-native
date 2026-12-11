@@ -129,12 +129,12 @@ class ChatController(
     fun select(id: String?) = select(id, restoring = false)
 
     /** 当前对话的流稳定视图（选会话时随 convId 一起设置，避免切到流式中的会话时丢 live 气泡） */
-    private fun streamViewOf(id: String?): StreamView? = id?.let { sid -> _streams.value[sid]?.let { StreamView(it.base, it.pendingUser, it.liveId) } }
+    private fun streamViewOf(id: String?): StreamView? = id?.let { sid -> _streams.value[sid]?.let { it.view() } }
 
     private fun select(id: String?, restoring: Boolean) {
         touched = true
-        if (id == null) { _state.update { it.copy(convId = null, conv = null, stream = null) }; return }
-        _state.update { it.copy(convId = id, stream = streamViewOf(id)) }
+        if (id == null) { _state.update { it.copy(convId = null, conv = null, stream = null, completedReveal = null) }; return }
+        _state.update { it.copy(convId = id, stream = streamViewOf(id), completedReveal = null) }
         scope.launch {
             val c = runCatching { deps.chats.load(id) }.getOrNull()
             // 恢复的对话已不存在（被删 / 数据被替换）→ 退回打开最近的对话
@@ -165,7 +165,7 @@ class ChatController(
         val cur = _state.value.conv
         touched = true
         if (cur != null && cur.messages.isEmpty() && !isStreaming()) return
-        _state.update { it.copy(convId = null, conv = null, stream = null) }
+        _state.update { it.copy(convId = null, conv = null, stream = null, completedReveal = null) }
     }
 
     fun delete(id: String) {
@@ -173,7 +173,7 @@ class ChatController(
             jobs[id]?.let { deps.engine.stop(id); it.cancel() }
             deps.chats.delete(id)
             if (_state.value.convId == id) {
-                _state.update { it.copy(convId = null, conv = null, stream = null) }
+                _state.update { it.copy(convId = null, conv = null, stream = null, completedReveal = null) }
                 deps.chats.index.value.firstOrNull()?.let { select(it.id) }
             }
         }
@@ -786,7 +786,7 @@ class ChatController(
     private fun startStream(convId: String, s: Streaming, open: () -> Flow<StreamEvent>) {
         _streams.update { it + (convId to s) }
         if (_state.value.convId == convId) {
-            _state.update { it.copy(stream = StreamView(s.base, s.pendingUser, s.liveId)) }
+            _state.update { it.copy(stream = s.view(), completedReveal = null) }
         }
         val buf = DeltaBuffer()
         fun flush() = synchronized(buf) {
@@ -851,7 +851,7 @@ class ChatController(
         // Started 同时修主 state 的稳定视图（乐观用户 id / live id）——结构性变化，允许一次重组
         if (ev is StreamEvent.Started && _state.value.convId == convId) {
             val s = _streams.value[convId]
-            _state.update { st -> if (st.convId != convId || s == null) st else st.copy(stream = StreamView(s.base, s.pendingUser, s.liveId)) }
+            _state.update { st -> if (st.convId != convId || s == null) st else st.copy(stream = s.view()) }
         }
     }
 
@@ -872,9 +872,22 @@ class ChatController(
                 reloaded = deps.chats.load(convId)
             }
         }
+        val completedReveal = s?.let { stream ->
+            reloaded?.messages?.lastOrNull { it.id == stream.liveId }
+                ?.takeIf { it.error == null && !it.truncated && it.content.isNotEmpty() }
+                ?.let { CompletedReveal(it.id, stream.startedAt, stream.prefix?.content?.length ?: 0, it.content) }
+        }
         // 出错时引擎已把 error 写进助手消息（契约），这里不再重复提示
         _state.update { st ->
-            if (st.convId == convId) st.copy(stream = null, conv = reloaded ?: st.conv) else st
+            if (st.convId == convId) st.copy(stream = null, conv = reloaded ?: st.conv, completedReveal = completedReveal) else st
+        }
+    }
+
+    fun dismissReveal(messageId: String, startedAt: Long) {
+        _state.update { state ->
+            val reveal = state.completedReveal
+            if (reveal?.messageId == messageId && reveal.startedAt == startedAt) state.copy(completedReveal = null)
+            else state
         }
     }
 

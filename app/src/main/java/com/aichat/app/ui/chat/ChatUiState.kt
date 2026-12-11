@@ -21,6 +21,8 @@ data class Streaming(
     /** 带文件附件发送时：流结束后把用户消息改回「原文 + files」（见 [ChatController.send]） */
     val filePatch: FilePatch? = null,
 ) {
+    fun view() = StreamView(base, pendingUser, liveId, startedAt, prefix?.content?.length ?: 0)
+
     /** 正在生成的助手消息（prefix + 增量）。热数据随 [ChatController.streams] 每 tick 变化，只在 live 气泡内使用 */
     fun toLiveMessage(): Message {
         val p = prefix
@@ -45,13 +47,23 @@ sealed interface Plan {
  * 增量（text / reasoning）在 [ChatController.streams] 里，不进主 state——否则每次 flush 都会
  * 触发整屏重组（评审 §5.1）。
  */
-data class StreamView(val base: List<Message>, val pendingUser: Message?, val liveId: String)
+data class StreamView(
+    val base: List<Message>,
+    val pendingUser: Message?,
+    val liveId: String,
+    val startedAt: Long = 0,
+    val prefixLength: Int = 0,
+)
+
+/** The persisted reply remains eligible for typing even if Compose missed every live frame. */
+data class CompletedReveal(val messageId: String, val startedAt: Long, val prefixLength: Int, val text: String)
 
 data class ChatUiState(
     val convId: String? = null,
     val conv: Conversation? = null,
     /** 当前对话的流式稳定层；非流式为 null。热数据见 [ChatController.streams] */
     val stream: StreamView? = null,
+    val completedReveal: CompletedReveal? = null,
     val toast: String? = null,
     /** 输入区待发送的图片（data URL）/ 文件（已抽取文字）。放在这里而不是 rememberSaveable：体积大，不能进 Bundle */
     val draftImages: List<String> = emptyList(),

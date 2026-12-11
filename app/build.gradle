@@ -31,8 +31,8 @@ android {
         applicationId 'com.aichat.app'   // 不可改：覆盖安装
         minSdk 24
         targetSdk 34
-        versionCode 197
-        versionName '1.9.7'
+        versionCode 200
+        versionName '1.9.10-rp-preview.1'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
@@ -50,6 +50,7 @@ android {
 
     buildTypes {
         debug {
+            applicationIdSuffix '.rpqa'
             if (hasKs) signingConfig signingConfigs.stable
         }
         release {

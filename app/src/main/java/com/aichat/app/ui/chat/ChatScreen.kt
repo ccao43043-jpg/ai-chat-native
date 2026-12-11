@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -482,7 +481,7 @@ fun ChatScreen(
                     Modifier.weight(1f).fillMaxWidth(),
                     contentAlignment = if (wide) Alignment.TopCenter else Alignment.TopStart,
                 ) {
-                    if (messages.isEmpty()) {
+                    if (messages.isEmpty() && st.stream == null) {
                         EmptyHero(
                         hasProvider = settings.providers.isNotEmpty(),
                         onSetup = { onOpenSettings(SettingsDestination.Providers) },
@@ -527,6 +526,8 @@ fun ChatScreen(
                             }
                         }
                         val row: @Composable (com.aichat.app.domain.model.Message, Boolean) -> Unit = { m, live ->
+                            val active = st.stream?.takeIf { live && it.liveId == m.id }
+                            val saved = st.completedReveal?.takeIf { it.messageId == m.id && it.text == m.content }
                             val isUser = m.role == com.aichat.app.domain.model.Role.USER
                             val ms = remember(m, conv, settings, live) { if (conv != null && !live) runCatching { deps.plugins.messageState(m, settings, conv) }.getOrNull() else null }
                             val badges = remember(m, conv, settings, live) { if (conv != null && !live) runCatching { deps.plugins.messageBadges(m, settings, conv) }.getOrDefault(emptyList()) else emptyList() }
@@ -571,7 +572,13 @@ fun ChatScreen(
                                     // RP 分层只看会话级证据（世界 / 角色卡 RP 元数据 / 自动角色状态 /
                                     // personaId 缺失时的老会话人格名），普通助手人格名不再触发。
                                     rpMode = conversationRpMode),
-                                actions = actions)
+                                actions = actions,
+                                revealStartedAt = active?.startedAt ?: saved?.startedAt,
+                                revealedPrefixLength = active?.prefixLength ?: saved?.prefixLength ?: 0,
+                                onRevealFinished = saved?.let { reveal ->
+                                    { controller.dismissReveal(m.id, reveal.startedAt) }
+                                },
+                            )
                         }
                         LazyColumn(state = listState, reverseLayout = true,
                             // widthIn 必须在 fillMaxSize 外层：反过来的话 fillMaxSize 先把
@@ -582,12 +589,24 @@ fun ChatScreen(
                                 .fillMaxSize()
                                 .testTag("messages"),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
-                            if (liveKey != null) item(key = liveKey, contentType = "live") {
-                                // live 气泡是唯一订阅流式热数据的地方：每次 flush 只重组这一个 item
-                                val s by remember(controller, st.convId) { controller.streamOf(st.convId) }.collectAsStateWithLifecycle(initialValue = null)
-                                s?.toLiveMessage()?.let { row(it, true) }
+                            val offset = if (liveKey == null) 0 else 1
+                            items(rev.size + offset,
+                                key = { i -> if (i < offset) checkNotNull(liveKey) else rev[i - offset].id },
+                                contentType = { i ->
+                                    if (i < offset) com.aichat.app.domain.model.Role.ASSISTANT else rev[i - offset].role
+                                },
+                            ) { i ->
+                                val m = if (i < offset) {
+                                    // This item alone consumes hot deltas and keeps its key when saved.
+                                    val live by remember(controller, st.convId) {
+                                        controller.streamOf(st.convId)
+                                    }.collectAsStateWithLifecycle(initialValue = null)
+                                    val latest = remember { mutableStateOf<com.aichat.app.domain.model.Message?>(null) }
+                                    live?.toLiveMessage()?.takeIf { it.id == liveKey }?.let { latest.value = it }
+                                    latest.value
+                                } else rev[i - offset]
+                                if (m != null) row(m, i < offset || m.id == ChatController.PENDING_USER_ID)
                             }
-                            items(rev, key = { it.id }, contentType = { it.role }) { m -> row(m, m.id == ChatController.PENDING_USER_ID) }
                             if (!conv?.personaName.isNullOrBlank()) item(key = "rp-conversation-header") {
                                 RpConversationHeader(conv!!) { rpHub = RpHubTab.STATUS }
                             }

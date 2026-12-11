@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -82,9 +83,12 @@ import com.aichat.app.domain.model.Message
 import com.aichat.app.domain.model.Role
 import com.aichat.app.ui.common.Dialogue
 import com.aichat.app.ui.common.DialogueBody
+import com.aichat.app.ui.common.LocalStreamingTextFade
+import com.aichat.app.ui.common.rememberTypewrittenText
+import com.aichat.app.ui.common.bufferedDialogueWindow
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import com.aichat.app.ui.common.DialogueContext
-import com.aichat.app.ui.common.DialogueReveal
-import com.aichat.app.ui.common.MarkdownReveal
 import com.aichat.app.ui.common.MarkdownText
 import com.aichat.app.ui.common.RemoteImage
 import com.aichat.app.ui.common.pressScale
@@ -138,6 +142,9 @@ fun MessageItem(
     onImage: (String) -> Unit,
     actions: MessageActions = MessageActions(),
     view: MessageView = MessageView(),
+    revealStartedAt: Long? = null,
+    revealedPrefixLength: Int = 0,
+    onRevealFinished: (() -> Unit)? = null,
 ) {
     val clip = LocalClipboardManager.current
     val copy = { clip.setText(AnnotatedString(m.content)); onToast("已复制") }
@@ -175,6 +182,20 @@ fun MessageItem(
         }
         return
     }
+    var skipReveal by rememberSaveable(revealStartedAt) { mutableStateOf(false) }
+    val animate = revealStartedAt != null && !skipReveal && m.error == null && rememberAnimationsOn()
+    val reveal = rememberTypewrittenText(
+        text = m.content,
+        reveal = animate,
+        initialVisibleLength = revealedPrefixLength,
+        requestKey = revealStartedAt,
+        streaming = streaming,
+        punctuationPauses = view.rpMode,
+    )
+    val revealing = reveal.text != m.content
+    LaunchedEffect(revealStartedAt, reveal.settled, streaming) {
+        if (reveal.settled && !streaming) onRevealFinished?.invoke()
+    }
     Column(Modifier.fillMaxWidth().testTag(if (streaming) "msg-streaming" else if (view.dim) "msg-dim" else "msg-assistant"),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         view.label?.let { StateLabel(it) }
@@ -196,26 +217,42 @@ fun MessageItem(
                 }
                 if (!m.reasoning.isNullOrEmpty()) Reasoning(m.reasoning, streaming && m.content.isEmpty())
                 Images(m.images, onImage)
-                if (m.content.isNotEmpty()) {
-                    if (dialogue) {
-                        // 对话消息不套通用助手气泡：每个角色卡片就是消息内部的分组单位。
-                        // 外层再画一个灰盒子只会形成「盒中盒」，吃掉台词卡片的存在感。
-                        SelectionContainer {
-                            androidx.compose.foundation.layout.Box(
-                                Modifier.widthIn(max = BubbleMax).testTag("msg-assistant-body").padding(top = 1.dp),
-                            ) {
-                                if (streaming) DialogueReveal(m.content, view.speaker, onCopy = onToast, rpMode = view.rpMode)
-                                else DialogueBody(m.content, view.speaker, onCopy = onToast, rpMode = view.rpMode)
+                val buffered = dialogue && view.rpMode && animate && (streaming || !reveal.settled)
+                if (reveal.text.isNotEmpty() || buffered) {
+                    val fade = animate && (streaming || !reveal.settled) && reveal.text.length > revealedPrefixLength
+                    CompositionLocalProvider(LocalStreamingTextFade provides fade) {
+                        if (dialogue) {
+                            // 对话消息不套通用助手气泡：每个角色卡片就是消息内部的分组单位。
+                            // 外层再画一个灰盒子只会形成「盒中盒」，吃掉台词卡片的存在感。
+                            val body: @Composable () -> Unit = {
+                                val prefix = reveal.text.replace("\r\n", "\n")
+                                val full = if (buffered) {
+                                    val normalized = remember(m.content) { m.content.replace("\r\n", "\n") }
+                                    bufferedDialogueWindow(normalized, prefix.length)
+                                } else reveal.text
+                                DialogueBody(
+                                    full,
+                                    view.speaker,
+                                    modifier = Modifier.widthIn(max = BubbleMax).testTag("msg-assistant-body").padding(top = 1.dp),
+                                    onCopy = onToast,
+                                    rpMode = view.rpMode,
+                                    bufferedPrefixLength = if (buffered) prefix.length else null,
+                                )
+                            }
+                            if (buffered) {
+                                val tap = if (revealing) {
+                                    Modifier.testTag("rp-tap-reveal")
+                                        .clickable(onClickLabel = "显示全文") { skipReveal = true }
+                                } else Modifier
+                                Box(tap) { DisableSelection { body() } }
+                            } else SelectionContainer { body() }
+                        } else SelectionContainer {
+                            Box(Modifier.widthIn(max = BubbleMax).testTag("msg-assistant-body")) {
+                                MarkdownText(reveal.text, onCopy = onToast)
                             }
                         }
-                    } else SelectionContainer {
-                        Box(Modifier.widthIn(max = BubbleMax).testTag("msg-assistant-body")) {
-                            if (streaming) MarkdownReveal(m.content, onCopy = onToast)
-                            else MarkdownText(m.content, onCopy = onToast)
-                        }
                     }
-                }
-                else if (streaming && m.error == null) Row(
+                } else if ((streaming || revealing) && m.error == null) Row(
                     verticalAlignment = Alignment.CenterVertically,
                     // 读屏用户看不见转圈动画：用 polite live region 把「正在生成」播出来，
                     // 否则点了发送之后是一片死寂，不知道到底发出去了没有。
@@ -277,7 +314,12 @@ fun MessageItem(
                 }
             }
         }
-        if (!streaming) {
+        if (revealing) {
+            TextButton(
+                onClick = { skipReveal = true },
+                modifier = Modifier.padding(start = if (dialogue) 32.dp else 0.dp).testTag("reveal-all"),
+            ) { Text("显示全文", color = Palette.Fg2) }
+        } else if (!streaming) {
             val safetyBlocked = m.finishReason == "safety_blocked" ||
                 (m.extras["safetyBlocked"] as? JsonPrimitive)?.booleanOrNull == true
             val info = listOfNotNull(if (m.truncated && !safetyBlocked) "已中断" else null, m.usage?.let { u ->

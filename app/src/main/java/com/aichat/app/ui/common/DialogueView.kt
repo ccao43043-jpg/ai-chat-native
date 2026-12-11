@@ -1,6 +1,7 @@
 package com.aichat.app.ui.common
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,15 +12,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -68,6 +68,7 @@ fun DialogueBody(
     modifier: Modifier = Modifier,
     onCopy: (String) -> Unit = {},
     rpMode: Boolean = false,
+    bufferedPrefixLength: Int? = null,
 ) {
     // 解析异常（极端输入）时退回整段旁白，不让一条消息拖垮列表
     val parts = remember(text, defaultSpeaker, rpMode) {
@@ -80,39 +81,29 @@ fun DialogueBody(
     // 传统模式沿用默认说话人兜底。Inner 的兜底行为两种模式都不变。
     val speechFallback = if (rpMode) "" else fallback
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DlgGap)) {
-        parts.forEach { p -> DlgPartView(p, speechFallback, fallback, onCopy) }
-    }
-}
-
-/**
- * 流式揭示：与 MarkdownReveal 完全相同的追赶策略（每帧补差额的 1/5，至少 1 字），
- * 只是把渲染目标换成对话分层。
- */
-@Composable
-fun DialogueReveal(
-    text: String,
-    defaultSpeaker: String? = null,
-    modifier: Modifier = Modifier,
-    onCopy: (String) -> Unit = {},
-    rpMode: Boolean = false,
-) {
-    var shown by remember { mutableIntStateOf(text.length) }
-    LaunchedEffect(text) {
-        val target = text.length
-        if (shown > target) shown = target      // 切消息 / 版本回退：直接对齐，不做倒放
-        while (shown < target) {
-            withFrameNanos { }
-            val gap = target - shown
-            shown = (shown + ((gap + 4) / 5).coerceAtLeast(1)).coerceAtMost(target)
+        val placements = if (bufferedPrefixLength == null) null else remember(text, parts) {
+            placeDialogueParts(text, parts)
+        }
+        parts.forEachIndexed { index, part ->
+            val placement = placements?.get(index)
+            val prefix = bufferedPrefixLength ?: text.length
+            val visible = placement?.let {
+                if (prefix >= text.length) Int.MAX_VALUE else (prefix - it.start).coerceAtLeast(0)
+            }
+            val hidden = placement != null && prefix < text.length &&
+                prefix < if (part is DlgPart.Block) placement.end else placement.start + 1
+            val visibility = if (!hidden) Modifier else Modifier.alpha(0f)
+                .clearAndSetSemantics { }
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                    }
+                }
+            Box(visibility) {
+                DlgPartView(part, speechFallback, fallback, onCopy, visible)
+            }
         }
     }
-    DialogueBody(
-        text = if (shown >= text.length) text else text.substring(0, shown),
-        defaultSpeaker = defaultSpeaker,
-        modifier = modifier,
-        onCopy = onCopy,
-        rpMode = rpMode,
-    )
 }
 
 @Composable
@@ -121,14 +112,15 @@ private fun DlgPartView(
     speechFallback: String,
     innerFallback: String,
     onCopy: (String) -> Unit,
+    rawVisible: Int?,
 ) {
     val base = MaterialTheme.typography.bodyLarge
     when (p) {
         is DlgPart.Block -> MarkdownBlock(p.block, onCopy)
-        is DlgPart.Speech -> SpeechCard(p.speaker ?: speechFallback, p.text, base)
-        is DlgPart.Action -> ActionLine(p.text, base)
-        is DlgPart.Inner -> InnerLine(p.text, p.speaker ?: innerFallback, base)
-        is DlgPart.Narration -> NarrationLine(p.text, base)
+        is DlgPart.Speech -> SpeechCard(p.speaker ?: speechFallback, p.text, base, rawVisible)
+        is DlgPart.Action -> ActionLine(p.text, base, rawVisible)
+        is DlgPart.Inner -> InnerLine(p.text, p.speaker ?: innerFallback, base, rawVisible)
+        is DlgPart.Narration -> NarrationLine(p.text, base, rawVisible)
     }
 }
 
@@ -142,7 +134,7 @@ private fun DlgPartView(
  * "这是被说出来的话"，此时退到主题色（primary），不留下一条没有主人的线。
  */
 @Composable
-private fun SpeechCard(speaker: String, text: String, base: TextStyle) {
+private fun SpeechCard(speaker: String, text: String, base: TextStyle, rawVisible: Int?) {
     val name = speaker.trim()
     val skin = remember(name) { Speakers.skin(name) }
     val accent = if (name.isEmpty()) MaterialTheme.colorScheme.primary else skin.color
@@ -173,8 +165,10 @@ private fun SpeechCard(speaker: String, text: String, base: TextStyle) {
             }
             Spacer(Modifier.height(4.dp))
         }
+        val (rendered, semantics) = bufferDialogueText(spoken, text, rawVisible, Palette.Fg)
         Text(
-            spoken,
+            rendered,
+            modifier = semantics,
             style = base.copy(
                 fontFamily = FontFamily.SansSerif,
                 fontWeight = FontWeight.Medium,
@@ -192,7 +186,7 @@ private fun SpeechCard(speaker: String, text: String, base: TextStyle) {
  * 避免和台词那条实线互相争抢"这里有内容"的信号。
  */
 @Composable
-private fun ActionLine(text: String, base: TextStyle) {
+private fun ActionLine(text: String, base: TextStyle, rawVisible: Int?) {
     val codeBg = MaterialTheme.colorScheme.surfaceVariant
     val linkColor = MaterialTheme.colorScheme.primary
     val annotated = remember(text, codeBg, linkColor) { toAnnotated(Markdown.inline(text), codeBg, linkColor) }
@@ -201,8 +195,10 @@ private fun ActionLine(text: String, base: TextStyle) {
             .fillMaxWidth()
             .padding(start = 16.dp, end = 4.dp, top = 1.dp, bottom = 1.dp),
     ) {
+        val (rendered, semantics) = bufferDialogueText(annotated, text, rawVisible, Palette.Fg2.copy(alpha = 0.88f))
         Text(
-            annotated,
+            rendered,
+            modifier = semantics,
             style = base.copy(
                 fontFamily = FontFamily.Serif,
                 fontStyle = FontStyle.Italic,
@@ -221,7 +217,7 @@ private fun ActionLine(text: String, base: TextStyle) {
  * 换主题时不会和整体配色脱节；虚线仍带角色色，保留"这是谁在想"。
  */
 @Composable
-private fun InnerLine(text: String, speaker: String, base: TextStyle) {
+private fun InnerLine(text: String, speaker: String, base: TextStyle, rawVisible: Int?) {
     val skin = remember(speaker) { Speakers.skin(speaker) }
     val tint = MaterialTheme.colorScheme.tertiary
     val codeBg = MaterialTheme.colorScheme.surfaceVariant
@@ -249,8 +245,10 @@ private fun InnerLine(text: String, speaker: String, base: TextStyle) {
             }
             .padding(start = 12.dp, top = 1.dp, bottom = 1.dp),
     ) {
+        val (rendered, semantics) = bufferDialogueText(annotated, text, rawVisible, tint, surrounded = true)
         Text(
-            annotated,
+            rendered,
+            modifier = semantics,
             style = base.copy(
                 fontFamily = FontFamily.Serif,
                 fontStyle = FontStyle.Italic,
@@ -265,12 +263,14 @@ private fun InnerLine(text: String, speaker: String, base: TextStyle) {
 
 /** 旁白：无底色、无角色色，齐左排，靠衬线字体回到「小说正文」。 */
 @Composable
-private fun NarrationLine(text: String, base: TextStyle) {
+private fun NarrationLine(text: String, base: TextStyle, rawVisible: Int?) {
     val codeBg = MaterialTheme.colorScheme.surfaceVariant
     val linkColor = MaterialTheme.colorScheme.primary
     val annotated = remember(text, codeBg, linkColor) { toAnnotated(Markdown.inline(text), codeBg, linkColor) }
+    val (rendered, semantics) = bufferDialogueText(annotated, text, rawVisible, Palette.Fg2.copy(alpha = 0.92f))
     Text(
-        annotated,
+        rendered,
+        modifier = semantics,
         style = base.copy(
             fontFamily = FontFamily.Serif,
             fontWeight = FontWeight.Normal,
