@@ -92,8 +92,18 @@ class ChatController(
     /** 对话是否在生成（只翻转开始 / 结束两个沿）；根部收集它给输入条 / 操作行用 */
     fun busyOf(convId: String?): Flow<Boolean> = _streams.map { it.containsKey(convId) }.distinctUntilChanged()
 
-    /** 当前对话是否在生成（非响应式快照；守卫与测试用） */
-    fun isStreaming(): Boolean = _streams.value.containsKey(_state.value.convId)
+    // 手动角色生成与普通聊天互斥，按会话隔离，切换对话不会解除旧会话的守卫。
+    private val roleBusy = MutableStateFlow<Set<String>>(emptySet())
+    fun roleBusyOf(id: String?): Flow<Boolean> = roleBusy.map { id != null && id in it }.distinctUntilChanged()
+    fun beginRoleGeneration(id: String): Boolean {
+        if (_streams.value.containsKey(id) || id in roleBusy.value) return false
+        roleBusy.update { it + id }
+        return true
+    }
+    fun endRoleGeneration(id: String) = roleBusy.update { it - id }
+
+    /** 当前对话是否在生成（含角色书；守卫与测试用） */
+    fun isStreaming(): Boolean = _streams.value.containsKey(_state.value.convId) || _state.value.convId?.let { it in roleBusy.value } == true
 
     /** 当前对话进行中的流（非响应式快照） */
     fun currentStream(): Streaming? = _streams.value[_state.value.convId]
@@ -205,6 +215,7 @@ class ChatController(
      * 会以为世界没生效。开场白只在对话没有任何消息时补，避免把已聊到一半的对话覆盖掉。
      */
     fun applyWorld(id: String, world: com.aichat.app.domain.model.World) {
+        if (id in roleBusy.value || _streams.value.containsKey(id)) { toast("请先等待当前生成结束"); return }
         scope.launch {
             val c = deps.chats.load(id) ?: return@launch
             val at = System.currentTimeMillis().toDouble()
@@ -252,6 +263,7 @@ class ChatController(
     }
 
     fun setRpBlocks(id: String, blocks: Map<String, String>) {
+        if (id in roleBusy.value || _streams.value.containsKey(id)) { toast("请先等待当前生成结束"); return }
         if (blocks.isEmpty()) return
         scope.launch {
             val c = deps.chats.load(id) ?: return@launch
@@ -517,7 +529,7 @@ class ChatController(
     fun send(text: String, images: List<String>, files: List<JsonObject> = emptyList()): Boolean {
         val body = text.trim()
         if (body.isEmpty() && images.isEmpty() && files.isEmpty()) return false
-        if (isStreaming()) return false
+        if (isStreaming()) { toast("请先等待当前生成结束"); return false }
         val target = currentTarget()
         if (target == null) { toast("请先在设置里添加服务商和模型"); return false }
         if (searchNotReady()) return false

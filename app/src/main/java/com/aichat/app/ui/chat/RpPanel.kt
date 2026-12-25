@@ -300,7 +300,9 @@ private fun AutoCharGenerateSection(
     )
     val retry = outcome?.failedBatches.orEmpty()
     val failedTitles = retry.map { key ->
-        outcome?.batches?.firstOrNull { it.key == key }?.title ?: key
+        outcome?.batches?.firstOrNull { it.key == key }?.let { batch ->
+            batch.title + batch.reason.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()
+        } ?: key
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("AI 角色书", color = Palette.Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -348,6 +350,9 @@ private fun AutoCharGenerateSection(
                     )
                 }
             }
+        }
+        if (outcome?.status == "partial" || outcome?.status == "failed") {
+            Text(outcome.message, color = Palette.Danger, fontSize = 12.sp)
         }
         if (outcome?.applied?.isNotEmpty() == true) {
             Text(

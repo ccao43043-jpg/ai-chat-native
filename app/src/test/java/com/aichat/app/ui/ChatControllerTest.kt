@@ -91,6 +91,20 @@ class ChatControllerTest {
         assertEquals(1, repo.index.value.size)
     }
 
+    @Test fun manualRoleGenerationAndChatAreMutuallyExclusive() = runBlocking {
+        val (c, _) = make(delayMs = 25)
+        c.sendAndWait("hello")
+        val id = c.state.value.convId!!
+        assertTrue(c.beginRoleGeneration(id))
+        assertFalse(c.beginRoleGeneration(id))
+        assertFalse(c.send("不能在角色生成时发送", emptyList()))
+        c.endRoleGeneration(id)
+        assertTrue(c.send("现在可以发送", emptyList()))
+        until { c.isStreaming() }
+        assertFalse(c.beginRoleGeneration(id))
+        c.idle()
+    }
+
     @Test fun stopKeepsPartialTextAndMarksTruncated() = runBlocking {
         val (c, repo) = make(delayMs = 30)
         c.send("写长文", emptyList())
