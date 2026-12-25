@@ -93,6 +93,43 @@ class ChatEngineTest {
         assertTrue(plugins.after!!.ok)
     }
 
+    @Test fun autoCharacterIsPersistedAndIncludedInVeryFirstWireRequest() = runBlocking {
+        val c = setup().copy(templateId = "t-rp-immersive", systemPrompt = "按设定扮演")
+        g.chats.save(c)
+        g.settings.update { it.copy(autoCharMode = "auto") }
+        val replies = java.util.ArrayDeque(listOf(
+            "【世界观】\n海边渔村\n【角色卡】\n- 姓名：阿澈",
+            "【RP规则】\n- 不代写用户\n【输出格式】\n- 台词用引号",
+            "【示例对白】\n阿澈：晚安\n【禁止事项】\n- 不跳出角色",
+            "【写作风格】\n- 朴素\n【开场白】\n阿澈打开灯。"
+        ))
+        val svc = com.aichat.app.plugins.rp.AutoCharService { _, _ -> replies.removeFirst() }
+        val engine = DefaultChatEngine(g.chats, g.settings, client,
+            com.aichat.app.plugins.PluginRegistryImpl.createDefault(),
+            prepareFirstReply = { conv, notice ->
+                svc.prepareFirstTurn(conv, emptyList(), g.settings.settings.value,
+                    persist = { g.chats.save(it, touch = false) }, notice = notice)
+            })
+        var cardSavedBeforeNetwork = false
+        server.handlers += TinySseServer.Handler { req, ex ->
+            cardSavedBeforeNetwork = runBlocking {
+                val stored = g.chats.load(c.id)!!
+                stored.rpState.toString().contains("阿澈") && stored.extras["autoChar"] != null
+            }
+            ok("你好").handle(req, ex)
+        }
+        val ev = withTimeout(10_000) { engine.send(c.id, "来找守灯人", emptyList()).toList() }
+        assertTrue(ev.first() is StreamEvent.Started)
+        assertTrue(cardSavedBeforeNetwork)
+        val wire = server.requests.poll(1, TimeUnit.SECONDS)!!.body
+        assertTrue(wire.contains("[CHARACTER]"))
+        assertTrue(wire.contains("阿澈"))
+        val saved = g.chats.load(c.id)!!
+        assertEquals(listOf(Role.USER, Role.ASSISTANT), saved.messages.map { it.role })
+        assertTrue(saved.rpState.toString().contains("阿澈"))
+        assertEquals(JsonPrimitive("done"), (saved.extras["autoChar"] as JsonObject)["status"])
+    }
+
     @Test fun withoutOrGeminiSessionIdIsWritten() = runBlocking {
         val conv = setup()
         server.handlers += ok()
