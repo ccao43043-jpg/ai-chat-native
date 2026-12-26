@@ -150,7 +150,11 @@ object RpState {
     private val SECTION_SKIP = Js.re("^(精修说明|说明|备注)$")
     private val SEC_A = Js.re("^\\s*(?:#+\\s*)?(?:\\*\\*)?【([^】]{1,12})】(?:\\*\\*)?\\s*(.*)$")
     private val SEC_B = Js.re("^\\s{0,3}#{1,3}\\s+([^\\n]{1,12})\\s*$")
-    fun parseSections(text: Any?): JObj? {
+    fun parseSections(text: Any?): JObj? =
+        sectionFields(text).takeIf { fields -> fields.keys.count { it != "opening" } >= 2 }
+
+    /** 分批生成也复用标题别名与逐行分段，空标题不能吞掉下一段。 */
+    internal fun sectionFields(text: Any?): JObj {
         val out = JObj(); var cur: String? = null
         (if (Js.truthy(text)) Js.str(text) else "").split("\n").forEach { line ->
             val mm = Js.match(SEC_A, line) ?: Js.match(SEC_B, line)
@@ -164,7 +168,7 @@ object RpState {
             cur?.let { k -> out[k] = Js.str(out[k]) + "\n" + line }
         }
         for (k in out.keys.toList()) { val v = Lore.canonicalize(out[k]); if (v.isEmpty()) out.remove(k) else out[k] = v }
-        return if (out.keys.count { it != "opening" } >= 2) out else null
+        return out
     }
     fun findSectionMessage(messages: List<Any?>?, limit: Int?): JObj? {
         val list = (messages ?: emptyList()).filter { Js.truthy(it) && it["role"] == "assistant" && !Js.truthy(it["error"]) && Js.truthy(it["content"]) }

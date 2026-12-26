@@ -156,9 +156,9 @@ internal fun RpPanelContent(
                 busy = busy,
                 progress = progress,
                 outcome = outcome,
-                onGenerate = onGenerate,
+                onGenerate = if (edited.any { (id, v) -> v != original[id].orEmpty() }) null else onGenerate,
             )
-            if (worlds.isNotEmpty()) {
+            if (!busy && worlds.isNotEmpty()) {
                 Box {
                     Surface(
                         onClick = { picking = true },
@@ -198,13 +198,14 @@ internal fun RpPanelContent(
                 val title = def["title"] as? String ?: id
                 val hint = def["hint"] as? String ?: ""
                 val tag = def["tag"] as? String ?: ""
-                RpField(id, title, tag, hint, valueOf(id)) { setEdited(edited + (id to it)) }
+                RpField(id, title, tag, hint, valueOf(id), busy) { setEdited(edited + (id to it)) }
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onDismiss) { Text("返回概览", color = Palette.Fg2, fontSize = 14.sp) }
             Spacer(Modifier.padding(4.dp))
             Surface(
+                enabled = !busy,
                 onClick = {
                     val changed = edited.filter { (id, v) -> v != original[id].orEmpty() }
                     if (changed.isNotEmpty()) onSave(changed)
@@ -227,7 +228,7 @@ internal fun RpPanelContent(
  * 保存逻辑不受影响：edited 只收真正改过的项，没点开的块天然不会进 changed。
  */
 @Composable
-private fun RpField(id: String, title: String, tag: String, hint: String, value: String, onChange: (String) -> Unit) {
+private fun RpField(id: String, title: String, tag: String, hint: String, value: String, busy: Boolean, onChange: (String) -> Unit) {
     var expanded by rememberSaveable(id) { mutableStateOf(false) }
     val motion = if (rememberAnimationsOn()) Motion.quick else 0
     // chevron 用 KeyboardArrowDown 旋转 180°：material-icons-core 里没有 ExpandMore/ExpandLess
@@ -272,6 +273,7 @@ private fun RpField(id: String, title: String, tag: String, hint: String, value:
                         BasicTextField(
                             value = value,
                             onValueChange = onChange,
+                            readOnly = busy,
                             textStyle = TextStyle(color = Palette.Fg, fontSize = 14.sp),
                             cursorBrush = SolidColor(Palette.Accent),
                             minLines = 2,
@@ -300,7 +302,9 @@ private fun AutoCharGenerateSection(
     )
     val retry = outcome?.failedBatches.orEmpty()
     val failedTitles = retry.map { key ->
-        outcome?.batches?.firstOrNull { it.key == key }?.title ?: key
+        outcome?.batches?.firstOrNull { it.key == key }?.let { batch ->
+            batch.title + batch.reason.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()
+        } ?: key
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("AI 角色书", color = Palette.Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -312,7 +316,7 @@ private fun AutoCharGenerateSection(
         if (busy) {
             val p = progress
             Text(
-                if (p != null) "正在生成「${p.title}」 ${p.current}/${p.total}" else "正在准备生成…",
+                if (p != null) "正在生成「${p.title}」 ${p.current}/${p.total}" else "当前对话正在生成，请稍候…",
                 color = Palette.Fg2,
                 fontSize = 12.sp,
             )
@@ -322,11 +326,13 @@ private fun AutoCharGenerateSection(
                     modifier = Modifier.fillMaxWidth().testTag("rolebook-progress"),
                 )
             }
+        } else if (onGenerate == null) {
+            Text("请先保存当前设定，生成时将使用已保存的内容。", color = Palette.Fg2, fontSize = 12.sp)
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (retry.isNotEmpty()) {
                     TextButton(
-                        onClick = { onGenerate?.invoke(false, retry) },
+                        onClick = { onGenerate?.invoke(outcome?.overwrite == true, retry) },
                         modifier = Modifier.testTag("rolebook-retry-failed"),
                     ) { Text("只重跑失败批次", fontSize = 12.sp, color = Palette.AccentText) }
                 }
@@ -348,6 +354,9 @@ private fun AutoCharGenerateSection(
                     )
                 }
             }
+        }
+        if (outcome?.status == "partial" || outcome?.status == "failed") {
+            Text(outcome.message, color = Palette.Danger, fontSize = 12.sp)
         }
         if (outcome?.applied?.isNotEmpty() == true) {
             Text(

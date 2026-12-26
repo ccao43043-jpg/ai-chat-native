@@ -71,6 +71,8 @@ class DefaultChatEngine(
     private val blobs: BlobStore? = null,
     /** 旁路任务（搜索改写等）的 usage 回调：与主对话分开记账，任务类型由调用方给出 */
     private val onBypassUsage: (suspend (Conversation, ProviderConfig, String, BypassTask, com.aichat.app.net.StreamDelta.UsageDelta) -> Unit)? = null,
+    /** 首次发送前由装配层串行准备 AutoChar；回调必须返回已持久化的最新会话。 */
+    private val prepareFirstReply: (suspend (Conversation, suspend (String) -> Unit) -> Conversation)? = null,
 ) : ChatEngine {
     private val running = ConcurrentHashMap<String, Job>()
 
@@ -90,7 +92,7 @@ class DefaultChatEngine(
         }
         val conv1 = conv.copy(title = title, messages = conv.messages + user, updatedAt = now())
         chats.save(conv1)                                   // #b.1：流式前先存用户消息
-        turn(conv1, botIndex = null, continuing = false)
+        turn(conv1, botIndex = null, continuing = false, prepareRole = true)
     }
 
     /**
@@ -149,7 +151,7 @@ class DefaultChatEngine(
         return msgs.toMutableList().also { it[i] = m.copy(content = (if (m.content.isNotEmpty()) m.content + "\n\n" else "") + nowLine()) }
     }
 
-    private suspend fun ProducerScope<StreamEvent>.turn(convIn: Conversation, botIndex: Int?, continuing: Boolean) {
+    private suspend fun ProducerScope<StreamEvent>.turn(convIn: Conversation, botIndex: Int?, continuing: Boolean, prepareRole: Boolean = false) {
         val settings = settingsRepo.settings.value
         val provider = settings.providers.firstOrNull { it.id == convIn.providerId } ?: return fail("请先在设置里选择服务商")
         val requestModel = if (ProviderRules.isOpenRouterProvider(provider)) {
@@ -169,14 +171,6 @@ class DefaultChatEngine(
             extras = JsonObject((reuse?.extras ?: JsonObject(emptyMap())) - "stopped" - "model"),
         )
         var conv = if (reuse == null) conv0.copy(messages = conv0.messages + bot) else conv0.copy(messages = conv0.messages.map { if (it.id == bot.id) bot else it })
-        send(StreamEvent.Started(lastUser?.id, bot.id))     // #c：第一个事件；助手消息此时只在内存
-
-        val wantSearch = !continuing && search != null && settings.searchOn && SearchCore.ready(SearchCore.cfgOf(settings)) &&
-            lastUser != null && Js.trim(lastUser.content).isNotEmpty()
-        // app.js：if (lastUser && !continuing) delete lastUser.search（内存；收尾时随对话落盘，D5 写 null）
-        if (lastUser != null && !continuing && lastUser.extras.containsKey("search"))
-            conv = conv.copy(messages = conv.messages.map { if (it.id == lastUser.id) it.copy(extras = JsonObject(it.extras - "search")) else it })
-
         fun buildCtx(c: Conversation): RequestContext {
             val lu = c.messages.firstOrNull { it.id == lastUser?.id }
             val built = c.messages.filter { it.id != bot.id && it.error == null && !Js.truthy(it.extras["imageGen"]) && !Js.truthy(it.extras["pending"]) }
@@ -199,9 +193,25 @@ class DefaultChatEngine(
                     thinkingLevel = ProviderRules.resolveLevel(settings.extras, c.providerId, requestModel, Js.str(c.extras["thinkingLevel"]))
                         .takeIf { it != "auto" }), settings, lu?.id)
         }
-        var ctx = buildCtx(conv)
+        // 先登记可取消的任务，避免首批请求期间 stop 找不到正在工作的协程。
+        var lastContext: RequestContext? = null
+        val job = launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            send(StreamEvent.Started(lastUser?.id, bot.id))     // #c：第一个事件；助手消息此时只在内存
 
-        val job = launch {
+            // 用户消息已落盘，Started 契约不变。角色生成结束且落盘后才构建 ctx。
+            if (prepareRole && lastUser != null && conv0.messages.count { it.role == Role.USER && it.error == null && !Js.truthy(it.extras["imageGen"]) } == 1) {
+                val prepared = prepareFirstReply?.invoke(conv0) { send(StreamEvent.Notice(it)) }
+                if (prepared != null) conv = prepared.copy(messages = prepared.messages + bot)
+            }
+
+            val wantSearch = !continuing && search != null && settings.searchOn && SearchCore.ready(SearchCore.cfgOf(settings)) &&
+                lastUser != null && Js.trim(lastUser.content).isNotEmpty()
+            // app.js：if (lastUser && !continuing) delete lastUser.search（内存；收尾时随对话落盘，D5 写 null）
+            if (lastUser != null && !continuing && lastUser.extras.containsKey("search"))
+                conv = conv.copy(messages = conv.messages.map { if (it.id == lastUser.id) it.copy(extras = JsonObject(it.extras - "search")) else it })
+
+            var ctx = buildCtx(conv)
+            lastContext = ctx
             if (wantSearch) {                                                       // app.js runChat 联网搜索段
                 bot = bot.copy(extras = JsonObject(bot.extras + ("searching" to JsonPrimitive(true))))
                 try {
@@ -233,6 +243,7 @@ class DefaultChatEngine(
             ctx = ctx.copy(messages = injectNowLine(ctx.messages, ctx.systemPrompt.ifEmpty { conv.systemPrompt }))
             // #h：插件写的 meta.orGemini / orMiniMax → ChatOptions
             ctx = ctx.copy(opts = ctx.opts.copy(orGemini = Js.truthy(ctx.meta["orGemini"]), orMiniMax = Js.truthy(ctx.meta["orMiniMax"])))
+            lastContext = ctx
             // OpenRouter 缓存亲和路由（app.js 2213–2229）
             var routeSlug: String? = null
             if (router != null) router.beforeSend(provider, ctx.model, ctx.messages, null, now(), ctx.systemPrompt.length)?.let { pick ->
@@ -316,6 +327,9 @@ class DefaultChatEngine(
             running.remove(conv.id, job)
         }
         if (stoppedByCollector || job.isCancelled) withContext(NonCancellable) {
+            job.join()
+            // 如果在生成角色时按停止，不能用开始前的旧快照把已保存的批次覆盖掉。
+            val ctx = lastContext ?: buildCtx(chats.load(conv.id) ?: return@withContext)
             val stoppedBot = bot.copy(truncated = bot.content.isNotEmpty() || bot.truncated,
                 extras = JsonObject(bot.extras + ("stopped" to JsonPrimitive(true))))
             finishTurn(ctx, provider, stoppedBot, 0, now(), bot.routeSlug, stopped = true)

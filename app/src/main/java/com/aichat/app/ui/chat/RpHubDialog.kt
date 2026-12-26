@@ -209,7 +209,7 @@ fun RpHubDialog(
         title = { Text("还有未保存的设定") },
         text = { Text("保存当前设定、放弃改动，或返回继续编辑。") },
         confirmButton = {
-            TextButton(onClick = {
+            TextButton(enabled = !busy, onClick = {
                 onSaveRpBlocks(changedSettings)
                 editedSettings = emptyMap()
                 confirmDiscard = false

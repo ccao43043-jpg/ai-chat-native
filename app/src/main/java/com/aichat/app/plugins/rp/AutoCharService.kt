@@ -8,6 +8,11 @@ import com.aichat.app.plugins.js.JObj
 import com.aichat.app.plugins.js.Js
 import com.aichat.app.plugins.js.jobj
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * 「用 AI 生成角色设定」的**执行层**：把 [AutoChar] 那套纯函数接到真实请求与落盘上。
@@ -41,6 +46,8 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
         val batches: List<BatchResult>,
         /** 正在请求的批次标题；空串表示该批已结束 */
         val running: String = "",
+        val planned: List<String> = emptyList(),
+        val overwrite: Boolean = false,
     )
 
     data class Outcome(
@@ -59,6 +66,7 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
         val opening: String = "",
         val batches: List<BatchResult> = emptyList(),
         val message: String = "",
+        val overwrite: Boolean = false,
     )
 
     /**
@@ -77,7 +85,8 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
             "systemPrompt" to conv.systemPrompt,
             "templateId" to conv.templateId,
             "messages" to conv.messages.map { m ->
-                jobj("id" to m.id, "role" to m.role.wire, "content" to m.content)
+                jobj("id" to m.id, "role" to m.role.wire, "content" to m.content,
+                    "error" to m.error, "imageGen" to (m.extras["imageGen"] as? JsonPrimitive)?.booleanOrNull)
             }.toMutableList(),
             "plugins" to jobj("rpcache" to jobj("state" to stateJs(conv))),
         )
@@ -149,8 +158,24 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
         onProgress: (suspend (Progress, JObj) -> Unit)? = null,
     ): Outcome {
         val cj = convJs(conv)
-        val scope = AutoChar.scopeOf(cj)
-        val first = conv.messages.firstOrNull { it.role == Role.USER && it.content.isNotBlank() }?.content.orEmpty()
+        // 失败批次的 key 决定原作用域：FULL 首批成功后 world 块已存在，不能错误缩成 CHARACTER_ONLY。
+        val scope = when {
+            only.orEmpty().any { key -> batchesOf(AutoChar.Scope.FULL).any { it.key == key } } -> AutoChar.Scope.FULL
+            only.orEmpty().any { key -> batchesOf(AutoChar.Scope.CHARACTER_ONLY).any { it.key == key } } -> AutoChar.Scope.CHARACTER_ONLY
+            else -> AutoChar.scopeOf(cj)
+        }
+        val previous = conv.extras["autoChar"] as? JsonObject
+        val retry = !only.isNullOrEmpty()
+        if (retry && previous != null && !matchesCheckpoint(conv, previous)) {
+            return Outcome(false, scope, "failed", message = "设定已被修改，请重新生成")
+        }
+        // 只恢复该次生成明确授权的覆盖。旧版记录没有授权时，保留原卡。
+        val replace = if (retry) (previous?.get("overwrite") as? JsonPrimitive)?.booleanOrNull == true
+            else overwrite
+        val first = conv.messages.firstOrNull {
+            it.role == Role.USER && it.content.isNotBlank() && it.error == null &&
+                (it.extras["imageGen"] as? JsonPrimitive)?.booleanOrNull != true
+        }?.content.orEmpty()
         if (first.isBlank()) return Outcome(false, scope, "failed", message = "还没有用户消息")
 
         val sys = conv.systemPrompt.orEmpty()
@@ -167,22 +192,48 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
         val specs = if (only.isNullOrEmpty()) allSpecs else allSpecs.filter { it.key in only }
         if (specs.isEmpty()) return Outcome(false, scope, "failed", message = "没有需要重跑的批次")
 
-        for ((i, spec) in specs.withIndex()) {
-            onProgress?.invoke(Progress(i, specs.size, spec.title, results.toList(), spec.title), state)
-            val prior = priorFields(state, spec.ids)
-            val prompt = buildBatchPrompt(scope, first, sys, world, skill, spec.ids, prior)
-            val raw = ask(conv, prompt)
+        if (scope == AutoChar.Scope.FULL && specs.any { "world" in it.ids } && world != null) {
+            return Outcome(false, scope, "failed", message = "已有世界设定，请重新生成角色卡")
+        }
+        val planned = specs.map { it.key }
+        val recent = if (replace) conv.messages.filter { it.content.isNotBlank() && it.error == null }
+            .takeLast(6).joinToString("\n") { "${it.role.wire}：${Js.slice(it.content, 0, 1000)}" } else ""
+        suspend fun report(spec: BatchSpec, running: Boolean = false) {
+            onProgress?.invoke(Progress(results.size, specs.size, spec.title, results.toList(),
+                if (running) spec.title else "", planned, replace), state)
+        }
+        suspend fun failed(spec: BatchSpec, reason: String) {
+            failedAll += spec.key
+            results += BatchResult(spec.key, spec.title, "failed", reason = reason)
+            report(spec)
+        }
+        for (spec in specs) {
+            currentCoroutineContext().ensureActive()
+            if ("character" in failedAll || "world_character" in failedAll) {
+                // 未拿到本次角色卡前，不再花钱为旧人设编写示例或开场白。
+                failed(spec, "等待角色卡生成")
+                continue
+            }
+            report(spec, running = true)
+            val prior = priorFields(state, if (replace) emptyList() else spec.ids)
+            val prompt = buildBatchPrompt(scope, first, sys, world, skill, spec.ids, prior, recent)
+            val raw = try {
+                ask(conv, prompt)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            currentCoroutineContext().ensureActive()
             if (raw.isNullOrBlank()) {
-                failedAll += spec.key
-                results += BatchResult(spec.key, spec.title, "failed", reason = "模型没有返回内容")
-                onProgress?.invoke(Progress(i + 1, specs.size, spec.title, results.toList()), state)
+                failed(spec, "模型没有返回完整内容")
                 continue
             }
             val fields = AutoChar.parseBatch(raw, spec.ids)
-            if (fields.isEmpty()) {
-                failedAll += spec.key
-                results += BatchResult(spec.key, spec.title, "failed", reason = "没能从回复里解析出「${spec.title}」")
-                onProgress?.invoke(Progress(i + 1, specs.size, spec.title, results.toList()), state)
+            val missing = spec.ids.filter { !Js.truthy(fields[it]) || Js.trim(Js.str(fields[it])).isEmpty() }
+            if (missing.isNotEmpty()) {
+                // 批次原子提交：不可只保存 world 就标记 world+character 成功。
+                failed(spec, "缺少：${missing.joinToString("、") { titleOf(it) }}")
                 continue
             }
 
@@ -195,7 +246,7 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
             var applied = emptyList<String>()
             var dropped = emptyList<String>()
             if (apply.isNotEmpty()) {
-                val r = AutoChar.applyToState(state, apply, scope, at, overwrite = overwrite)
+                val r = AutoChar.applyToState(state, apply, scope, at, overwrite = replace)
                 state = r.state
                 applied = r.applied
                 dropped = r.dropped
@@ -205,26 +256,29 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
                     // 非覆盖模式下已有角色卡：后续批次也一并停下，避免只补示例对白造成半套设定。
                     already = true
                     results += BatchResult(spec.key, spec.title, "done", applied, dropped)
-                    onProgress?.invoke(Progress(i + 1, specs.size, spec.title, results.toList()), state)
+                    report(spec)
                     break
                 }
             }
             results += BatchResult(spec.key, spec.title, "done", applied, dropped)
-            onProgress?.invoke(Progress(i + 1, specs.size, spec.title, results.toList()), state)
+            report(spec)
         }
 
-        val ok = appliedAll.isNotEmpty() || opening.isNotEmpty()
+        val hasCard = Js.strOrEmpty(RpState.getBlock(state, "character")?.get("content")).isNotBlank()
+        val anySuccess = results.any { it.status == "done" } && !already
+        val ok = hasCard && anySuccess
         val status = when {
-            already && !ok -> "already"
-            !ok -> "failed"
-            failedAll.isEmpty() -> "done"
-            else -> "partial"
+            already -> "already"
+            !anySuccess -> "failed"
+            !hasCard || failedAll.isNotEmpty() -> "partial"
+            else -> "done"
         }
         val prefix = if (scope == AutoChar.Scope.CHARACTER_ONLY) "已写入角色卡（世界设定未改动）" else "已写入角色设定"
         val message = when (status) {
             "already" -> "这个世界的角色卡已经有了，没有覆盖"
-            "done", "partial" -> prefix
-            else -> if (failedAll.size == specs.size && results.all { it.reason == "模型没有返回内容" }) "模型没有返回内容"
+            "done" -> prefix
+            "partial" -> if (hasCard) "部分批次未完成，已保留成功字段" else "部分设定已写入，但角色卡未生成"
+            else -> if (results.firstOrNull()?.reason == "模型没有返回完整内容") "模型没有返回完整内容"
                 else "没能从回复里解析出设定"
         }
         return Outcome(
@@ -238,7 +292,57 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
             opening = opening,
             batches = results,
             message = message,
+            overwrite = replace,
         )
+    }
+
+    /**
+     * 首轮自动生成：先收到并持久化用户消息，再生成角色，最后才构建主模型请求。
+     * 检查点由同一发送协程保存；这里不插入额外助手消息，首轮开场由主模型完成。
+     */
+    suspend fun prepareFirstTurn(
+        conv: Conversation,
+        templates: List<PromptTemplate>,
+        settings: AppSettings,
+        persist: suspend (Conversation) -> Unit,
+        notice: suspend (String) -> Unit = {},
+    ): Conversation {
+        if (modeOf(settings) != "auto" || !offer(conv, templates, settings)) return conv
+        val global = (settings.plugins["rpcache"] as? JsonObject)?.get("enabled") as? JsonPrimitive
+        val local = ((conv.extras["plugins"] as? JsonObject)?.get("rpcache") as? JsonObject)?.get("enabled") as? JsonPrimitive
+        if (global?.booleanOrNull == false || local?.booleanOrNull == false) {
+            notice("RP 缓存优化器已关闭，本轮不会自动生成或注入角色卡")
+            return conv
+        }
+        var current = conv
+        notice("正在生成角色设定，完成后再开始回复…")
+        val outcome = generateSaved(conv, templates, settings, persist = { updated, _ ->
+            persist(updated)
+            current = updated
+        })
+        notice(outcome.message + if (outcome.failedBatches.isNotEmpty()) "，可在角色面板重试失败批次" else "")
+        return current
+    }
+
+    /** 自动与手动共用同一份检查点。第一次请求前先保存计划，每批完成后只写一次。 */
+    suspend fun generateSaved(
+        conv: Conversation,
+        templates: List<PromptTemplate>,
+        settings: AppSettings,
+        overwrite: Boolean = false,
+        only: List<String>? = null,
+        onProgress: (Progress) -> Unit = {},
+        persist: suspend (Conversation, String?) -> Unit,
+    ): Outcome {
+        val result = generate(conv, templates, settings, skillOf(templates), overwrite = overwrite, only = only) { p, state ->
+            onProgress(p)
+            if (p.current == 0 || (p.running.isEmpty() && p.current < p.total)) {
+                persist(checkpoint(conv, state, progress = p), null)
+            }
+        }
+        currentCoroutineContext().ensureActive()
+        persist(checkpoint(conv, result.state, outcome = result), result.opening.takeIf { result.ok })
+        return result
     }
 
     /** 字段级批次：每批 1–2 个标题，减少无关上下文造成的误判与截断。 */
@@ -260,7 +364,7 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
         val o = JObj()
         for (id in AutoChar.TITLES.keys) {
             if (id in exclude) continue
-            val text = Js.trim(Js.str(RpState.getBlock(state, id)?.get("content")))
+            val text = Js.trim(Js.strOrEmpty(RpState.getBlock(state, id)?.get("content")))
             if (text.isNotEmpty()) o[id] = text
         }
         return o
@@ -272,7 +376,7 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
         }
 
     /**
-     * 单批提示词：与整本提示词共用 [AutoChar.rulesOf]，只列本批标题。
+     * 单批提示词使用独立协议。整本角色卡 Skill 要求输出八段，不能拼入单批请求。
      * 世界里把世界设定标为只读；opening 只作为输出字段，不写进系统提示词。
      */
     fun buildBatchPrompt(
@@ -283,12 +387,21 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
         skillContent: String?,
         ids: List<String>,
         prior: JObj,
+        recent: String = "",
     ): String {
         val titles = ids.joinToString("、") { titleOf(it) }
         val n = ids.size
-        val rules = AutoChar.rulesOf(scope, skillContent)
+        // 整本模板列出八个标题，带入小批次会使模型忽略本次字段数。
+        // 独立的自定义文风说明仍有效，整本输出协议不参与分批生成。
+        val style = skillContent?.lineSequence()
+            ?.takeWhile { line -> AutoChar.TITLES.values.none { line.trim() == "【$it】" } }
+            ?.filterNot { line -> WHOLE_CARD.containsMatchIn(line) }
+            ?.joinToString("\n")?.trim()
+        val rules = AutoChar.rulesOf(scope, null)
         val sb = StringBuilder()
-        sb.append(rules).append("\n\n---\n")
+        sb.append(rules)
+        if (!style.isNullOrEmpty()) sb.append("\n文风参考：").append(Js.slice(style, 0, 1200))
+        sb.append("\n\n---\n")
         if (scope == AutoChar.Scope.CHARACTER_ONLY) {
             sb.append("下面是一场角色扮演，世界观与规则已经写好。你只负责补写其中 ").append(n).append(" 段，绝对不要改写或复述世界设定。\n")
             val w = world?.world.orEmpty()
@@ -305,7 +418,7 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
         sb.append("3. 用户首条消息里已经给出的名字、身份、关系、场景必须原样保留，只补全缺失部分；\n")
         sb.append("4. 只输出上面列出的段落，不要输出其它【标题】段落；不要寒暄、解释或提问；\n")
         sb.append("5. 所有内容写成成品，不留 {{变量}}、「待定」或需要用户填写的空位。\n")
-        if (ids.contains("character")) sb.append("6. 【角色卡】第一行写「- 姓名：xxx」，写具体可扮演的细节（身份、外貌、性格、说话方式、喜好禁忌、关系、动机）。\n")
+        if (ids.contains("character")) sb.append("6. 【角色卡】第一行写「- 姓名：xxx」，写具体可扮演的细节（身份、外貌、性格优缺点、说话方式、喜好禁忌、关系、目标动机、情绪反应和行为底线）。\n")
         if (ids.contains("world")) sb.append("· 【世界观】写时代、地点、势力、规则，并写「- 主线剧情：」与「- 当前局势：」。\n")
         sb.append("· 玩家自行决定行动、台词、情绪与承诺。NPC 只知道亲历或被告知的事，不能读取玩家内心或秘密。关系变化必须有实际事件支撑。\n")
         if ("rules" in ids) sb.append("· 把以上三条边界写入本批的 RP 规则。\n")
@@ -314,6 +427,7 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
 
         val pt = priorText(prior)
         if (pt.isNotEmpty()) sb.append("\n【已经写好的设定（保持一致，不要重复）】\n").append(pt).append("\n")
+        if (recent.isNotBlank()) sb.append("\n【近期剧情（参考已有事实，不改变用户身份）】\n").append(Js.slice(recent, 0, 6000)).append("\n")
         if (systemPrompt.isNotBlank()) sb.append("\n【当前 RP 模板（系统提示词，供参考，保持一致）】\n").append(Js.slice(systemPrompt, 0, 3000)).append("\n")
         sb.append("\n【用户首条消息】\n").append(Js.slice(firstText, 0, 6000))
         return sb.toString()
@@ -323,3 +437,5 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
     fun skillOf(templates: List<PromptTemplate>): String? =
         templates.firstOrNull { it.id == "t-rp-cardgen" }?.content?.takeIf { it.isNotBlank() }
 }
+
+private val WHOLE_CARD = Regex("""[8八]\s*段|完整设定|【怎么配合用户】|【输出硬性规则】""")
