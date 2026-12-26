@@ -258,7 +258,13 @@ class AutoCharServiceTest {
         val replies = listOf("【世界观】\n海边\n【角色卡】\n阿澈", null,
             "【示例对白】\n阿澈：晚安\n【禁止事项】\n不说谎", "【写作风格】\n朴素\n【开场白】\n夜深了。").iterator()
         val svc = AutoCharService { _, _ -> replies.next() }
-        svc.generateSaved(saved, templates(), settings()) { update, _ -> saved = update }
+        val openings = mutableListOf<String>()
+        svc.generateSaved(saved, templates(), settings()) { update, opening ->
+            opening?.let { openings += it }
+            saved = update
+        }
+        // 真实非空开场白仍然只在最终持久化时交付一次。
+        assertEquals(listOf("夜深了。"), openings)
         val partial = svc.restoreOutcome(saved)!!
         assertEquals(listOf("rules_format"), partial.failedBatches)
         val interrupted = AutoCharService { _, _ -> throw kotlinx.coroutines.CancellationException("停止") }

@@ -341,7 +341,9 @@ class AutoCharService(private val ask: suspend (Conversation, String) -> String?
             }
         }
         currentCoroutineContext().ensureActive()
-        persist(checkpoint(conv, result.state, outcome = result), result.opening.takeIf { result.ok })
+        // 没有请求开场白的重试不应产生空的助手消息。
+        persist(checkpoint(conv, result.state, outcome = result),
+            result.opening.takeIf { result.ok && it.isNotBlank() })
         return result
     }
 
