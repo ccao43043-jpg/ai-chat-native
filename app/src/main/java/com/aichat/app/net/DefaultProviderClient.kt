@@ -40,6 +40,11 @@ data class TextResponse(
 ) {
     val isSuccessful: Boolean get() = status in 200..299
     val safetyBlocked: Boolean get() = FinishReasons.isSafetyBlocked(finishReason)
+
+    /** 已返回 usage 的截断文本也要记账，但不能作为完整角色卡写入。 */
+    internal fun usableText(requireComplete: Boolean): String? =
+        text.takeIf { isSuccessful && !safetyBlocked && error == null && it.isNotBlank() &&
+            (!requireComplete || FinishReasons.isNormal(finishReason)) }
 }
 
 /**
@@ -192,19 +197,31 @@ class DefaultProviderClient(
     suspend fun requestText(provider: ProviderConfig, req: BuiltRequest, timeoutMs: Long): TextResponse = withContext(Dispatchers.IO) {
         val authed = auth.authorize(provider.id, req)
         val call = client.newBuilder().callTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS).build().newCall(toOkHttp(authed))
-        kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.invokeOnCompletion { if (it != null) call.cancel() }
-        try {
-            call.execute().use { r ->
-                val body = r.body?.string() ?: ""
-                val deltas = if (body.isBlank()) emptyList() else Deltas.parseFullResponse(provider.type.wire, body)
-                val text = deltas.filterIsInstance<StreamDelta.Text>().joinToString("") { it.text }
-                val usage = deltas.filterIsInstance<StreamDelta.UsageDelta>().lastOrNull()
-                val finish = deltas.filterIsInstance<StreamDelta.Finish>().lastOrNull()?.reason
-                val error = deltas.filterIsInstance<StreamDelta.Error>().lastOrNull()?.text
-                TextResponse(r.code, body, text, usage, finish, error)
-            }
+        // 阻塞的 execute 等到 job 完成才取消会卡住整轮对话。停止时立即断开旁路请求。
+        kotlinx.coroutines.suspendCancellableCoroutine<TextResponse> { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    val error = if (e is java.io.InterruptedIOException && !call.isCanceled())
+                        IOException("请求超时", e) else e
+                    continuation.resumeWith(Result.failure(error))
+                }
+
+                override fun onResponse(call: Call, response: okhttp3.Response) {
+                    continuation.resumeWith(runCatching {
+                        response.use { r ->
+                            val body = r.body?.string() ?: ""
+                            val deltas = if (body.isBlank()) emptyList() else Deltas.parseFullResponse(provider.type.wire, body)
+                            val text = deltas.filterIsInstance<StreamDelta.Text>().joinToString("") { it.text }
+                            val usage = deltas.filterIsInstance<StreamDelta.UsageDelta>().lastOrNull()
+                            val finish = deltas.filterIsInstance<StreamDelta.Finish>().lastOrNull()?.reason
+                            val error = deltas.filterIsInstance<StreamDelta.Error>().lastOrNull()?.text
+                            TextResponse(r.code, body, text, usage, finish, error)
+                        }
+                    })
+                }
+            })
         }
-        catch (e: java.io.InterruptedIOException) { if (call.isCanceled()) throw e; throw IOException("请求超时") }
     }
 
     /** 已认证 GET → (status, body)；未登记 / 跨源抛 AuthInjector.Rejected */

@@ -110,15 +110,13 @@ object AutoChar {
     fun parseBatch(raw: Any?, ids: List<String>): JObj {
         val text = normalize(raw)
         val out = JObj()
+        val fields = RpState.sectionFields(text)
         for (id in ids.distinct()) {
-            val title = TITLES[id] ?: if (id == "opening") "开场白" else id
-            val m = Regex("【" + title + "】\\s*([\\s\\S]*?)(?=\\n\\s*【|$)").find(text) ?: continue
-            val value = Js.trim(m.groupValues.getOrNull(1).orEmpty())
-            if (value.isNotEmpty()) out[id] = value
+            fields[id]?.let { out[id] = it }
         }
-        // 单字段「角色卡」允许模型省略标题，沿用旧版 JSON/纯文本兜底。
-        if (ids == listOf("character") && !Js.truthy(out["character"])) {
-            parse(text)?.let { parsed -> if (Js.truthy(parsed["character"])) out["character"] = parsed["character"] }
+        // 仅无标题纯文本允许降级。空【角色卡】后面的其他段落绝不能被当作人物设定。
+        if (ids == listOf("character") && out.isEmpty() && !text.contains("【")) {
+            parse(text)?.get("character")?.let { out["character"] = it }
         }
         return out
     }

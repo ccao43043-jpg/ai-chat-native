@@ -20,12 +20,12 @@ object UsageTypes {
  *
  * thinkingLevel 语义与 ChatOptions.thinkingLevel 一致（null = auto = 请求体不加思考字段；
  * "off" = 显式关闭，服务商不支持时由 wire 层降级到最低档，见 ProviderRules.thinkingPatch / geminiThinkingConfig）。
- * 1.8 预算：摘要/记忆 512、搜索 256、AutoChar 768、角色书 900；主对话与图片由消息级入账负责。
+ * 单次请求上限：摘要/记忆 512、搜索 256、AutoChar 1536、角色书 2048；主对话与图片由消息级入账负责。
  */
 enum class BypassTask(val usageType: String, val maxTokens: Int, val thinkingLevel: String?, val timeoutMs: Long) {
     SUMMARY(UsageTypes.SUMMARY, 512, "off", 60_000),
     MEMORY(UsageTypes.MEMORY, 512, "off", 45_000),
     SEARCH(UsageTypes.SEARCH, 256, "off", 20_000),
-    AUTO_CHAR(UsageTypes.AUTOCHAR, 768, null, 60_000),
-    CHARACTER_BOOK(UsageTypes.CHARACTER_BOOK, 900, null, 60_000),
+    AUTO_CHAR(UsageTypes.AUTOCHAR, 1536, null, 90_000),
+    CHARACTER_BOOK(UsageTypes.CHARACTER_BOOK, 2048, null, 90_000),
 }

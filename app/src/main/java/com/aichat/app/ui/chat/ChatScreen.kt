@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aichat.app.plugins.rp.AutoChar
 import com.aichat.app.plugins.rp.AutoCharService
+import com.aichat.app.plugins.rp.checkpoint
+import com.aichat.app.plugins.rp.restoreOutcome
 import com.aichat.app.domain.model.Conversation
 import com.aichat.app.net.ProviderRules
 import com.aichat.app.ui.common.ConfirmDialog
@@ -93,11 +95,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.text.font.FontWeight
 import com.aichat.app.ui.theme.Motion
 import com.aichat.app.ui.theme.Palette
-import com.aichat.app.plugins.js.Js
-import com.aichat.app.plugins.js.JObj
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 
@@ -144,9 +143,9 @@ fun ChatScreen(
     var pluginErrPanel by remember { mutableStateOf(false) }
     // 「上下文体检」的菜单入口已撤下（spec A，功能代码保留）；状态与挂载点留着，方便以后从别处再挂。
     var ctxInspect by remember { mutableStateOf(false) }
-    // 用 AI 生成角色设定：AutoChar 那套纯函数一直没接线，新 RP 会话里用户从没被问过
+    // 手动 / 先询问模式。自动模式在首次发送的引擎管线中执行。
     var autoOffer by remember(st.convId) { mutableStateOf(false) }
-    var autoBusy by remember(st.convId) { mutableStateOf(false) }
+    val autoBusy by remember(st.convId) { controller.roleBusyOf(st.convId) }.collectAsStateWithLifecycle(initialValue = false)
     var autoProgress by remember(st.convId) { mutableStateOf<AutoCharService.Progress?>(null) }
     var autoOutcome by remember(st.convId) { mutableStateOf<AutoCharService.Outcome?>(null) }
     val autoChar = remember(deps) { deps.autoCharAsk?.let { AutoCharService(it) } }
@@ -229,18 +228,17 @@ fun ChatScreen(
     val templates by deps.library.templates.collectAsState()
     val worlds by deps.library.worlds.collectAsState()
     // 重启后先把上一次的检查点恢复成 Outcome，RP 面板才能显示已写入/失败批次并只重跑失败批。
-    LaunchedEffect(st.convId, conv == null) {
-        autoOutcome = conv?.let { restoreAutoOutcome(it, roleChar ?: autoChar) }
+    LaunchedEffect(st.convId, conv?.rpState, conv?.extras?.get("autoChar")) {
+        autoOutcome = conv?.let { roleChar?.restoreOutcome(it) }
     }
 
     /**
-     * AutoChar 的唯一执行入口：自动询问、手动生成、覆盖生成和失败批重跑都走这里。
+     * 询问后确认、手动生成和失败重试共用此入口。自动首轮由 ChatEngine 负责。
      * 每批结束先落 rpState 检查点，最终再写状态与开场白；异常只在当前调用内失败，不会卡死 busy。
      */
     fun startAutoChar(
         svc: AutoCharService?,
         c: Conversation,
-        automatic: Boolean,
         overwrite: Boolean = false,
         only: List<String>? = null,
     ) {
@@ -248,62 +246,35 @@ fun ChatScreen(
             controller.toast("角色生成未就绪：请先配置可用的服务商")
             return
         }
-        if (autoBusy) return
-        autoBusy = true
+        if (!controller.beginRoleGeneration(c.id)) {
+            controller.toast("请先等待当前对话生成结束")
+            return
+        }
         autoOffer = false
         autoProgress = null
-        if (!automatic && only == null) autoOutcome = null
-        if (!automatic) controller.toast("正在分批生成角色书…")
-        scope.launch {
+        autoOutcome = null
+        controller.toast("正在分批生成角色书…")
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             try {
-                controller.saveAutoChar(
-                    c.id,
-                    meta = autoMetaJson(c, svc, status = "running", asked = true),
-                )
-                val result = svc.generate(
-                    c, templates, settings, svc.skillOf(templates),
-                    overwrite = overwrite,
-                    only = only,
-                    onProgress = { progress, checkpoint ->
-                        autoProgress = progress
-                        controller.saveAutoChar(
-                            c.id,
-                            rpState = Js.toJson(checkpoint) as? JsonObject,
-                            meta = autoMetaJson(
-                                c, svc, status = "running", asked = true, progress = progress,
-                            ),
-                        )
+                val current = deps.chats.load(c.id) ?: return@launch
+                val result = svc.generateSaved(current, templates, settings, overwrite, only,
+                    onProgress = { autoProgress = it },
+                    persist = { saved, opening ->
+                        controller.saveAutoChar(c.id, saved.rpState, saved.extras["autoChar"] as? JsonObject, opening)
                     },
                 )
                 autoOutcome = result
-                controller.saveAutoChar(
-                    c.id,
-                    rpState = result.state?.let { Js.toJson(it) as? JsonObject },
-                    meta = autoMetaJson(
-                        c, svc, status = result.status, asked = true, outcome = result,
-                        completed = result.status == "done",
-                    ),
-                    opening = result.opening,
-                )
                 val tail = if (result.failedBatches.isNotEmpty()) {
                     "；${result.failedBatches.size} 个批次失败，可在 RP 面板只重跑失败批次"
                 } else ""
                 controller.toast(result.message + tail)
-                controller.select(c.id)
             } catch (t: kotlinx.coroutines.CancellationException) {
                 throw t
-            } catch (t: Throwable) {
-                autoOutcome = null
-                controller.saveAutoChar(
-                    c.id,
-                    meta = autoMetaJson(
-                        c, svc, status = "failed", asked = true,
-                        opening = "",
-                    ),
-                )
-                controller.toast("角色生成失败：${t.message ?: "未知错误"}")
+            } catch (t: Exception) {
+                // 保留最后一次写入的检查点，避免用开始前的会话抹掉已完成批次。
+                controller.toast("角色设定未能保存，请检查存储空间后重试")
             } finally {
-                autoBusy = false
+                controller.endRoleGeneration(c.id)
                 autoProgress = null
             }
         }
@@ -656,6 +627,7 @@ fun ChatScreen(
                     settings.autoCharMode,
                     autoWorldKey,
                     autoBusy,
+                    busy,
                 ) {
                     val c = conv
                     val svc = autoChar
@@ -663,15 +635,8 @@ fun ChatScreen(
                         autoOffer = false
                         return@LaunchedEffect
                     }
-                    if (autoBusy) return@LaunchedEffect
-                    when (svc.modeOf(settings)) {
-                        "off" -> autoOffer = false
-                        "ask" -> autoOffer = svc.offer(c, templates, settings)
-                        else -> {
-                            autoOffer = false
-                            if (svc.offer(c, templates, settings)) startAutoChar(svc, c, automatic = true)
-                        }
-                    }
+                    // Auto 模式由发送管线顺序执行；Compose 不再与首轮聊天竞争写盘。
+                    autoOffer = !autoBusy && !busy && svc.modeOf(settings) == "ask" && svc.offer(c, templates, settings)
                 }
                 if (autoOffer && autoChar != null && conv != null) {
                     val inWorld = com.aichat.app.plugins.rp.AutoChar.scopeOf(autoChar.convJs(conv)) ==
@@ -686,15 +651,13 @@ fun ChatScreen(
                             if (c != null && svc != null) scope.launch {
                                 controller.saveAutoChar(
                                     c.id,
-                                    meta = autoMetaJson(
-                                        c, svc, status = "dismissed", asked = true, dismissed = true,
-                                    ),
+                                    meta = svc.checkpoint(c, null, dismissed = true).extras["autoChar"] as? JsonObject,
                                 )
                             }
                         },
                         onGenerate = {
                             val c = conv
-                            if (c != null) startAutoChar(autoChar, c, automatic = false)
+                            if (c != null) startAutoChar(autoChar, c)
                         },
                     )
                 }
@@ -787,7 +750,7 @@ fun ChatScreen(
             settings = settings,
             worlds = worlds,
             initialTab = rpHub ?: RpHubTab.STATUS,
-            busy = autoBusy,
+            busy = autoBusy || busy,
             progress = autoProgress,
             outcome = autoOutcome,
             plugins = deps.plugins.plugins,
@@ -799,7 +762,7 @@ fun ChatScreen(
             // 选世界时顺手补开场白（旧版 applyWorld 的行为）；块仍由「保存」统一写
             onPickWorld = { w -> controller.applyWorld(conv.id, w) },
             onGenerate = { overwrite, only ->
-                startAutoChar(roleChar, conv, automatic = false, overwrite = overwrite, only = only)
+                startAutoChar(roleChar, conv, overwrite, only)
             },
             onSaveRpState = { controller.setRpStateJson(conv.id, it) },
             onSaveRpSettings = { values ->
@@ -873,108 +836,6 @@ private fun RpConversationHeader(conv: Conversation, onClick: () -> Unit) {
     }
 }
 
-
-/** 读取 conv.extras.autoChar，把上次检查点还原成 UI 可展示的 Outcome。 */
-private fun restoreAutoOutcome(
-    conv: Conversation,
-    svc: AutoCharService?,
-): AutoCharService.Outcome? {
-    val meta = conv.extras["autoChar"] as? JsonObject ?: return null
-    val rawStatus = (meta["status"] as? JsonPrimitive)?.content.orEmpty()
-    if (rawStatus !in setOf("running", "done", "partial", "already", "failed")) return null
-    val scope = svc?.let { AutoChar.scopeOf(it.convJs(conv)) } ?: AutoChar.Scope.FULL
-    val applied = jsonStrings(meta, "applied")
-    val dropped = jsonStrings(meta, "dropped")
-    val failed = jsonStrings(meta, "failedBatches")
-    val status = if (rawStatus == "running") {
-        if (applied.isNotEmpty()) "partial" else "failed"
-    } else rawStatus
-    val specs = svc?.batchesOf(scope).orEmpty().associateBy { it.key }
-    val batches = failed.map { key ->
-        AutoCharService.BatchResult(
-            key = key,
-            title = specs[key]?.title ?: key,
-            status = "failed",
-            reason = "上次生成未完成",
-        )
-    }
-    val message = when {
-        rawStatus == "running" -> "上次生成未完成，已写入的字段已保留"
-        status == "partial" -> "部分批次失败，已保留成功字段"
-        status == "already" -> "这个世界的角色卡已经有了，没有覆盖"
-        status == "done" -> "已写入角色设定"
-        else -> "上次生成失败"
-    }
-    return AutoCharService.Outcome(
-        ok = status == "done" || status == "partial" || status == "already",
-        scope = scope,
-        status = status,
-        applied = applied,
-        dropped = dropped,
-        failedBatches = failed,
-        state = Js.fromJson(conv.rpState) as? JObj,
-        opening = (meta["opening"] as? JsonPrimitive)?.content.orEmpty(),
-        batches = batches,
-        message = message,
-    )
-}
-
-/**
- * conv.extras.autoChar 的统一形状。检查点只追加已有进度，不覆盖 rpState；
- * 最终结果再带 opening，由 ChatController.saveAutoChar 按正文去重插入。
- */
-private fun autoMetaJson(
-    conv: Conversation,
-    svc: AutoCharService?,
-    status: String,
-    asked: Boolean,
-    dismissed: Boolean = false,
-    completed: Boolean = false,
-    progress: AutoCharService.Progress? = null,
-    outcome: AutoCharService.Outcome? = null,
-    opening: String? = null,
-): JsonObject {
-    val base = conv.extras["autoChar"] as? JsonObject ?: JsonObject(emptyMap())
-    val batches = outcome?.batches ?: progress?.batches.orEmpty()
-    val applied = when {
-        outcome != null -> outcome.applied
-        progress != null -> batches.flatMap { it.applied }
-        else -> jsonStrings(base, "applied")
-    }.distinct()
-    val dropped = when {
-        outcome != null -> outcome.dropped
-        progress != null -> batches.flatMap { it.dropped }
-        else -> jsonStrings(base, "dropped")
-    }.distinct()
-    val failed = when {
-        outcome != null -> outcome.failedBatches
-        progress != null -> batches.filter { it.status == "failed" }.map { it.key }
-        else -> jsonStrings(base, "failedBatches")
-    }.distinct()
-    val failedTitles = batches.filter { it.status == "failed" }.map { it.title }.distinct()
-    val openingText = opening ?: (base["opening"] as? JsonPrimitive)?.content.orEmpty()
-    val worldId = svc?.worldKey(conv)
-        ?: (base["worldId"] as? JsonPrimitive)?.content.orEmpty()
-    return buildJsonObject {
-        base.forEach { (key, value) -> put(key, value) }
-        put("worldId", JsonPrimitive(worldId))
-        put("asked", JsonPrimitive(asked))
-        put("dismissed", JsonPrimitive(dismissed))
-        put("completed", JsonPrimitive(completed))
-        put("status", JsonPrimitive(status))
-        put("opening", JsonPrimitive(openingText))
-        put("running", JsonPrimitive(if (status == "running") progress?.running.orEmpty() else ""))
-        put("current", JsonPrimitive(progress?.current ?: 0))
-        put("total", JsonPrimitive(progress?.total ?: 0))
-        put("applied", JsonArray(applied.map { JsonPrimitive(it) }))
-        put("dropped", JsonArray(dropped.map { JsonPrimitive(it) }))
-        put("failedBatches", JsonArray(failed.map { JsonPrimitive(it) }))
-        put("failedTitles", JsonArray(failedTitles.map { JsonPrimitive(it) }))
-    }
-}
-
-private fun jsonStrings(obj: JsonObject, key: String): List<String> =
-    (obj[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
 
 /** 角色卡里显式的 RP 元数据键：任一非空即说明这是角色扮演卡，而不是普通助手人格。 */
 private val RP_CARD_KEYS = listOf("cardSpec", "cardRaw", "firstMes", "loreText", "mesExample")

@@ -54,6 +54,17 @@ class TruncationTest {
         assertEquals(listOf("length"), reasons(ds))
     }
 
+    @Test fun roleCardRefusesPartialAndErrorBodiesEvenWithNonEmptyText() {
+        val valid = TextResponse(200, "", "角色正文", null, "stop", null)
+        assertEquals("角色正文", valid.usableText(requireComplete = true))
+        for (reason in listOf("length", "MAX_TOKENS", "incomplete", "content_filter", "SAFETY")) {
+            assertEquals(null, valid.copy(finishReason = reason).usableText(requireComplete = true))
+        }
+        assertEquals(null, valid.copy(status = 429).usableText(requireComplete = true))
+        assertEquals(null, valid.copy(error = "upstream error").usableText(requireComplete = true))
+        assertEquals("角色正文", valid.copy(finishReason = "length").usableText(requireComplete = false))
+    }
+
     @Test fun normalReasonClassification() {
         for (r in listOf("stop", "end_turn", "eos", "tool_calls", "function_call", "stop_sequence", "", null)) {
             assertTrue("$r 应算正常结束", FinishReasons.isNormal(r))

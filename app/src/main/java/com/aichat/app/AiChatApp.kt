@@ -136,7 +136,7 @@ class AppGraph(app: Application) {
 
     /**
      * 插件用的「顺手问一次模型」（旧版 host.callModel）：非流式、温度 0，
-     * 出参上限 / 思考档 / 超时按 [task] 分档（PLAN-COST-OPTIMIZATION W1/W2：摘要 1200/off、记忆 800/off、AutoChar 2048/auto）。
+     * 出参上限 / 思考档 / 超时按 [task] 分档，角色生成拒绝截断回复。
      * 失败返回 null（调用方负责把 lastError 记下来并推进 lastTurn，避免每轮重试烧钱）。
      *
      * [overrideModel] 非空时用它代替对话模型（`settings.summary_model`，省钱档摘要/记忆）。
@@ -171,9 +171,12 @@ class AppGraph(app: Application) {
         // 先入账再判正文：安全拦截 / 上游错误 / 空正文也可能已产生真实 token；没有 usage 就不写账。
         // 安全提示和错误文案绝不能写进摘要、记忆或角色卡，统一返回 null。
         res.usage?.let { du -> runCatching { recordBypassUsage(conv, p, model, task, du) } }
-        if (!res.isSuccessful || res.safetyBlocked || res.error != null) return@runCatching null
-        res.text.takeIf { it.isNotBlank() }
-    }.getOrNull()
+        res.usableText(requireComplete = task == com.aichat.app.domain.cost.BypassTask.AUTO_CHAR ||
+            task == com.aichat.app.domain.cost.BypassTask.CHARACTER_BOOK)
+    }.getOrElse { error ->
+        if (error is kotlinx.coroutines.CancellationException) throw error
+        null
+    }
 
     private suspend fun recordBypassUsage(
         conv: com.aichat.app.domain.model.Conversation,
@@ -204,6 +207,13 @@ class AppGraph(app: Application) {
         blobs = blobs,
         // 搜索改写等旁路请求与摘要/记忆共用同一账本入口，避免只入摘要不漏搜索。
         onBypassUsage = { conv, p, model, task, du -> recordBypassUsage(conv, p, model, task, du) },
+        prepareFirstReply = { conv, notice ->
+            val svc = com.aichat.app.plugins.rp.AutoCharService { c, prompt ->
+                askModel(c, prompt, null, com.aichat.app.domain.cost.BypassTask.AUTO_CHAR)
+            }
+            svc.prepareFirstTurn(conv, library.templates.value, settings.settings.value,
+                persist = { prepared -> data.chats.save(prepared, touch = false) }, notice = notice)
+        },
     )
 
     init {
